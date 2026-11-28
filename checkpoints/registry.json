@@ -36,6 +36,22 @@
       "step": 1200,
       "val_loss": 3.4421,
       "reason": "Pretraining base model (not instruction-tuned). Usable for pretrain-stage evaluation, not for chat."
+    },
+    "checkpoints/boxz-26m-2a/g1/best": {
+      "usable": true,
+      "reason": "G1 best: step 1500 of a planned 12400. Training stopped by operator at step 3000 when validation loss reversed (see reports/G1_RESULT.md). This is the best validated state seen.",
+      "stage": "pretrain_g1",
+      "selected_as": "G1-BEST"
+    },
+    "checkpoints/boxz-26m-2a/g1/step_1500": {
+      "usable": true,
+      "reason": "G1 checkpoint at step 1500 (val 2.5369), identical weights to best.",
+      "stage": "pretrain_g1"
+    },
+    "checkpoints/boxz-26m-2a/g1/step_3000": {
+      "usable": false,
+      "reason": "DEGRADED. step 3000 after val loss rose for four consecutive evaluations (2.5369 -> 2.6298 -> 2.6497 -> 2.7000) and grad_norm grew from a 1.8-2.0 median to 35.3. Kept as evidence, not for use.",
+      "stage": "pretrain_g1"
     }
   }
 }
