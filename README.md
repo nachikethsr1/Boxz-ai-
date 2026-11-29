@@ -154,6 +154,28 @@ The suite includes:
 4. **Everything reproducible.** A run's seed, architecture, data and optimiser
    state travel inside the checkpoint; a resumed run continues bit-identically.
 
+## A live run, end to end
+
+[docs/LIVE_RUN.md](docs/LIVE_RUN.md) records one complete run of this pipeline on
+a 2-core machine: **8.1 M parameters**, 5.48 MB of licence-checked corpus
+(Shakespeare + MIT three.js/jQuery + permissively licensed Python/JS/HTML/CSS),
+2000 pretraining steps to **val loss 4.05 (ppl 57.4)**, then 400 instruction
+steps cutting held-out loss **4.21 → 2.47 (−41 %)**. It includes before/after
+generations, the reproduce commands, and two bugs the run exposed — most
+importantly that the template coding system was answering coding questions
+before the model ever saw them. That run also added `--model-only`, which forces
+every reply to come from the weights.
+
+Reproduce it:
+
+```bash
+python tools/build_live_corpus.py && python tools/build_live_instruct.py
+python -m boxz train --config configs/boxz-live-8m.json --no-preflight
+python -m boxz sft --checkpoint checkpoints/live-10m/best \
+  --dataset data/sources/live_instruct.jsonl --steps 400 --out checkpoints/live-sft
+python -m boxz.app.server --checkpoint checkpoints/live-sft/best --model-only
+```
+
 ## Documentation
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the engine and model work
@@ -161,6 +183,7 @@ The suite includes:
 * [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — profiling results and optimisations
 * [docs/DATASETS.md](docs/DATASETS.md) — licences and processing
 * [docs/ROADMAP.md](docs/ROADMAP.md) — the eight phases and current status
+* [docs/LIVE_RUN.md](docs/LIVE_RUN.md) — one measured 8.1 M-parameter run, end to end
 
 ## License
 

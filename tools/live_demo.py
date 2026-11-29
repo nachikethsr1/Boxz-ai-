@@ -30,6 +30,9 @@ def main() -> int:
     ap.add_argument("--temperature", type=float, default=0.5)
     ap.add_argument("--top-k", type=int, default=24)
     ap.add_argument("--out", default="reports/live_demo.json")
+    ap.add_argument("--routed", action="store_true",
+                    help="let the math engine / template router answer first "
+                         "(default: every reply comes from the weights)")
     args = ap.parse_args()
 
     ckpt = load_checkpoint(args.checkpoint)
@@ -37,7 +40,8 @@ def main() -> int:
                            temperature=args.temperature, top_k=args.top_k)
     rows = []
     for q in PROMPTS:
-        engine = ChatEngine(ckpt.model, ckpt.tokenizer)   # fresh conversation
+        engine = ChatEngine(ckpt.model, ckpt.tokenizer,          # fresh conversation
+                            model_only=not args.routed)
         r = engine.reply(q, gen)
         rows.append({"q": q, "a": r.text, "tokens": r.tokens_generated,
                      "seconds": round(r.seconds, 2), "finish": r.finish_reason})

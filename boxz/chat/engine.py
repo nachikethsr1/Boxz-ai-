@@ -62,6 +62,7 @@ class ChatEngine:
         use_tools: bool = True,
         tool_seed: int = 0,
         use_coding_system: bool = True,
+        model_only: bool = False,
     ) -> None:
         self.model = model
         self.tokenizer = tokenizer
@@ -69,6 +70,13 @@ class ChatEngine:
         self.max_context_tokens = max_context_tokens or model.cfg.context_length
         self.use_kv_cache = build_kv_cache
         self.use_tools = use_tools
+        #: When True every reply comes from the weights: no math engine, no
+        #: template routing, no coding scaffold.  This is the mode to use when
+        #: the question is "what has the model itself learned?" -- the default
+        #: path lets the deterministic engines answer first, which is useful in
+        #: production but hides the model on exactly the coding questions the
+        #: project is supposed to be judged on.
+        self.model_only = model_only
         self.tool_seed = tool_seed
         self.last_route: Optional[Route] = None
         self.verified_values = 0
@@ -77,7 +85,8 @@ class ChatEngine:
         # not present (e.g. a stripped deployment) and the model answers as
         # before; nothing else in this class depends on it.
         self.coding: Optional[CodingSystem] = (
-            build_default_system() if use_tools and use_coding_system else None)
+            build_default_system()
+            if use_tools and use_coding_system and not model_only else None)
         self.coding_session = CodingSession()
         self.last_coding = None
 
@@ -100,7 +109,7 @@ class ChatEngine:
     # ------------------------------------------------------------------
     def plan(self, user_message: str) -> Route:
         """Decide, before generating, whether an engine should answer."""
-        if not self.use_tools:
+        if not self.use_tools or self.model_only:
             return Route()
         return route_question(user_message)
 
@@ -203,7 +212,7 @@ class ChatEngine:
             res = generate_ids(self.model, prompt_ids, cfg, self.tokenizer, stop_ids=stop_ids)
 
         text = self._clean(res.text)
-        check = postprocess(text)
+        check = Route() if self.model_only else postprocess(text)
         tools = check.to_dict() if check.used_coding else {}
         shown = text
         if check.used_coding and check.coding_verdict:
@@ -273,8 +282,9 @@ class ChatEngine:
                     break
 
         final = self._clean(self._visible(generated))
-        check = postprocess(final)
-        self.last_route = check
+        check = Route() if self.model_only else postprocess(final)
+        if not self.model_only:
+            self.last_route = check
         if check.used_coding and check.coding_verdict:
             final = final + "\n\n(" + check.coding_verdict + ")"
         self.conversation.add_assistant(final)

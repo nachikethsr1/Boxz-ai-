@@ -228,3 +228,21 @@ def test_sse_endpoint_streams_and_terminates(checkpoint):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_status_reports_model_only_and_flag_reaches_the_engine(checkpoint):
+    """``--model-only`` must be visible in /api/status and disable routing.
+
+    Regression: the streaming endpoint used to drop ``repetition_penalty``, and
+    there was no way to ask for replies that came only from the weights.
+    """
+    from boxz.app.server import BoxzApp, make_server
+
+    app = BoxzApp(str(checkpoint), model_only=True)
+    assert app.status()["model_only"] is True
+    assert app.engine.model_only is True
+    assert app.engine.coding is None
+
+    routed = BoxzApp(str(checkpoint))
+    assert routed.status()["model_only"] is False
+    assert routed.engine.model_only is False
