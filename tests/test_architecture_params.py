@@ -14,3 +14,4 @@ def test_frozen_26m_architecture_exact_parameter_count():
     mc = ModelConfig.from_dict(cfg_data["model"])
     model = build_model(mc, seed=0)
     assert model.num_parameters() == 26_208_000
+    assert mc.estimated_parameters() == 26_208_000
