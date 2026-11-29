@@ -93,9 +93,13 @@ def cmd_train(args: argparse.Namespace) -> int:
     if args.mixture:
         cfg.mixture_manifest = args.mixture
 
-    # --preflight is opt-in so that historical configs keep training exactly as
-    # they did.  When asked for, nothing is trained until every assertion passes.
-    if getattr(args, "preflight", False):
+    if getattr(args, "no_preflight", False):
+        print(
+            "[preflight] WARNING: preflight checks skipped via --no-preflight; "
+            "tokenizer, architecture, mixture and backup checks were NOT verified.",
+            file=sys.stderr,
+        )
+    else:
         from boxz.training.preflight import assert_preflight, preflight
 
         result = preflight(
@@ -429,13 +433,11 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--set", action="append", help="override e.g. model.n_layer=6")
     t.add_argument("--quiet", action="store_true")
     t.add_argument("--report")
-    t.add_argument("--preflight", action="store_true",
-                   help="run start-up assertions (tokenizer sha256, frozen "
-                        "architecture, mixture integrity) and refuse to train "
-                        "if any fail")
+    t.add_argument("--no-preflight", action="store_true",
+                   help="skip mandatory start-up assertions (issues a warning)")
     t.add_argument("--mixture", help="mixture manifest for balanced batches")
     t.add_argument("--backup", action="append", default=[],
-                   help="external backup path that must exist (used with --preflight)")
+                   help="external backup path that must exist for preflight")
     t.set_defaults(func=cmd_train)
 
     s = sub.add_parser("sample", help="generate text from a checkpoint")
