@@ -122,6 +122,21 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gate(args: argparse.Namespace) -> int:
+    """Apply the acceptance gate to already-recorded benchmark rows.
+
+    Read-only: it reports whether a checkpoint *would* be selectable.  It never
+    evaluates a model and never writes a report.
+    """
+    from boxz.training.gate_io import gate_report
+
+    report = gate_report(list(args.candidate or []), baseline=args.baseline,
+                         neural_index=args.index)
+    _print(report)
+    # Non-zero when nothing is selectable, so a script can detect the refusal.
+    return 0 if report["selectable"] else 4
+
+
 def cmd_sample(args: argparse.Namespace) -> int:
     ckpt = load_checkpoint(args.checkpoint)
     gen = GenerationConfig(
@@ -529,6 +544,14 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--after", required=True)
     cp.add_argument("--out", default="reports/compare.json")
     cp.set_defaults(func=cmd_compare)
+
+    g = sub.add_parser("gate", help="apply checkpoint acceptance gates to "
+                                    "recorded results (read-only)")
+    g.add_argument("--candidate", action="append", required=True,
+                   help="checkpoint path recorded in reports/neural/index.jsonl")
+    g.add_argument("--baseline", help="baseline checkpoint path")
+    g.add_argument("--index", default="reports/neural/index.jsonl")
+    g.set_defaults(func=cmd_gate)
 
     b = sub.add_parser("benchmark", help="run micro-benchmarks")
     b.add_argument("--config", default=None)
