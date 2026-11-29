@@ -33,6 +33,10 @@ data/processed/*
 logs/
 benchmarks/*.json
 reports/*.json
+# Provenance for the Phase 3A evaluation suite is source, not output.
+!reports/SUITE3A_MANIFEST.json
+reports/suite3a/*
+!reports/suite3a/.gitkeep
 
 # Neural benchmark results ARE versioned: a benchmark that cannot be compared
 # against its predecessor cannot show improvement.  Each run is timestamped and
