@@ -35,6 +35,7 @@ benchmarks/*.json
 reports/*.json
 # Provenance for the Phase 3A evaluation suite is source, not output.
 !reports/SUITE3A_MANIFEST.json
+!reports/SUITE3A1_MANIFEST.json
 reports/suite3a/*
 !reports/suite3a/.gitkeep
 
@@ -63,3 +64,7 @@ boxz-ready*.zip
 # sandbox wipe (see boxz/training/backup.py).  The raw .npz stays ignored.
 !backups/
 backups/**/*.bin
+
+# Optional DOM harness: the pinned version lives in package.json, not in git.
+tools/browser_probe/node_modules/
+tools/browser_probe/package-lock.json

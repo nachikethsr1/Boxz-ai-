@@ -54,9 +54,18 @@ CATEGORIES: List[Dict[str, str]] = [
 
 
 def _t(id: str, category: str, prompt: str, graders: List[Dict],
-       max_new_tokens: int = 120) -> Dict:
-    return {"id": id, "category": category, "prompt": prompt,
+       max_new_tokens: int = 120, composition: bool = False) -> Dict:
+    """Build one task.
+
+    ``composition`` marks a multi-step task whose point is that separate
+    features work *together*.  It defaults to False, so every task written
+    before Phase 3A.1 is unchanged in shape and in meaning.
+    """
+    task = {"id": id, "category": category, "prompt": prompt,
             "graders": graders, "max_new_tokens": max_new_tokens}
+    if composition:
+        task["composition"] = True
+    return task
 
 
 def _any(*opts: str) -> Dict:

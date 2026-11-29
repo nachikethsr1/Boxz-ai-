@@ -1,0 +1,10 @@
+{
+  "name": "boxz-browser-probe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional DOM-behaviour harness for boxz.eval.suite3a. Not required to run the suite; graders degrade to 'unavailable' when it is absent.",
+  "type": "module",
+  "dependencies": {
+    "jsdom": "31.0.1"
+  }
+}

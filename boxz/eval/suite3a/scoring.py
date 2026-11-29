@@ -32,6 +32,7 @@ platform allows it) no network access.  See :func:`run_snippet`.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -183,14 +184,26 @@ def run_snippet(code: str, language: str,
 # ---------------------------------------------------------------------------
 @dataclass
 class GradeResult:
-    """One grader's verdict, with enough detail to audit a disagreement."""
+    """One grader's verdict, with enough detail to audit a disagreement.
+
+    ``status`` separates three genuinely different things:
+
+    ``ok``           the grader ran; ``passed`` is meaningful
+    ``unavailable``  the grader could not run (no interpreter, no DOM harness).
+                     Excluded from every denominator -- never a silent pass.
+    ``error``        the grader itself broke.  Counted as a failure *and*
+                     surfaced, because a broken grader must not look like a
+                     model that cannot code.
+    """
 
     kind: str
     passed: bool
     detail: str = ""
+    status: str = "ok"
 
     def to_dict(self) -> Dict:
-        return {"kind": self.kind, "passed": self.passed, "detail": self.detail}
+        return {"kind": self.kind, "passed": self.passed,
+                "status": self.status, "detail": self.detail}
 
 
 @dataclass
@@ -200,6 +213,10 @@ class TaskScore:
     passed: bool
     graders: List[GradeResult] = field(default_factory=list)
     note: str = ""
+    outcome: str = "ok"
+    outcome_detail: str = ""
+    finish_reason: str = ""
+    composition: bool = False
 
     def to_dict(self) -> Dict:
         return {
@@ -208,12 +225,114 @@ class TaskScore:
             "passed": self.passed,
             "graders": [g.to_dict() for g in self.graders],
             "note": self.note,
+            "outcome": self.outcome,
+            "outcome_detail": self.outcome_detail,
+            "finish_reason": self.finish_reason,
+            "composition": self.composition,
         }
 
 
 # ---------------------------------------------------------------------------
 # individual graders
 # ---------------------------------------------------------------------------
+#: Named colours a tiny CSS test is likely to use, so ``red`` can be compared
+#: with the ``rgb(255, 0, 0)`` a browser reports.
+_NAMED_RGB = {
+    "red": "rgb(255, 0, 0)", "blue": "rgb(0, 0, 255)",
+    "green": "rgb(0, 128, 0)", "lime": "rgb(0, 255, 0)",
+    "black": "rgb(0, 0, 0)", "white": "rgb(255, 255, 255)",
+    "gray": "rgb(128, 128, 128)", "grey": "rgb(128, 128, 128)",
+    "yellow": "rgb(255, 255, 0)", "orange": "rgb(255, 165, 0)",
+    "purple": "rgb(128, 0, 128)", "pink": "rgb(255, 192, 203)",
+}
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", str(text or "")).lower()
+
+
+def _style_matches(actual: str, wanted: str) -> bool:
+    """Compare a computed CSS value with an expectation, tolerantly but not blindly."""
+    a, w = _squash(actual), _squash(wanted)
+    if not a:
+        return False
+    if a == w:
+        return True
+    if _NAMED_RGB.get(w) and _squash(_NAMED_RGB[w]) == a:
+        return True
+    # "5px" vs "5px 5px 5px 5px" (padding shorthand expansion)
+    if w and set(a.split()) == {w}:
+        return True
+    if a.startswith(w) and w.endswith(("px", "%", "em", "rem", "s", "ms")):
+        return True
+    return False
+
+
+def _selectors_in(actions, read) -> List[str]:
+    """Every CSS selector a DOM task will click, set, or read."""
+    out: List[str] = []
+    for action in actions or []:
+        for key in ("click", "dispatch", "set"):
+            spec = action.get(key)
+            if isinstance(spec, str):
+                out.append(spec)
+            elif isinstance(spec, dict) and spec.get("selector"):
+                out.append(str(spec["selector"]))
+    for group in (read or {}).values():
+        if isinstance(group, dict):
+            for value in group.values():
+                if isinstance(value, str):
+                    out.append(value)
+                elif isinstance(value, dict) and value.get("selector"):
+                    out.append(str(value["selector"]))
+    return out
+
+
+def _block_has_markup_for(block: str, selectors: List[str]) -> bool:
+    """True when ``block`` already defines the elements the task will touch.
+
+    Only ``#id`` selectors are checked: they are the ones a page has to declare
+    explicitly, and guessing at class-based scaffolding would misfire on pages
+    that style rather than create elements.
+    """
+    ids = [sel[1:] for sel in selectors if sel.startswith("#")]
+    if not ids:
+        return True
+    return all(re.search(rf'id\s*=\s*["\']{re.escape(i)}["\']', block) for i in ids)
+
+
+def _scaffold_for(selector: str) -> str:
+    """A minimal page that contains one element matching ``selector``.
+
+    Without this, a task asking to colour ``.panel`` was checking a page that
+    only contained ``.box`` -- so the element was always absent and every
+    correct stylesheet failed.
+    """
+    sel = (selector or "").strip()
+    if sel.startswith("#"):
+        return f'<div id="{sel[1:]}">x</div>'
+    if sel.startswith("."):
+        return f'<div class="{sel[1:]}">x</div>'
+    if sel.isidentifier():
+        return f"<{sel}>x</{sel}>"
+    return f'<div class="box">x</div>'
+
+
+def _dom_matches(observed, wanted) -> bool:
+    if observed is None:
+        return False
+    if isinstance(wanted, bool):
+        return bool(observed) == wanted
+    if _squash(observed) == _squash(wanted):
+        return True
+    # A DOM read of "0 items" yields the int 0, not "0"; compare numerically
+    # rather than making task authors remember that.
+    try:
+        return float(observed) == float(wanted)
+    except (TypeError, ValueError):
+        return False
+
+
 def _items(expect) -> List[str]:
     if isinstance(expect, (list, tuple)):
         return [str(x) for x in expect]
@@ -283,6 +402,7 @@ def _grade_one(grader: Dict, output: str, default_language: str = "") -> GradeRe
             return GradeResult(kind, False, f"no fenced {language} block")
         problems = []
         any_ok = False
+        unavailable = 0
         for block in blocks:
             if not block.strip():
                 continue
@@ -290,7 +410,12 @@ def _grade_one(grader: Dict, output: str, default_language: str = "") -> GradeRe
             if ok:
                 any_ok = True
                 break
+            if detail.startswith("unavailable"):
+                unavailable += 1
             problems.append(detail)
+        if not any_ok and unavailable and unavailable == len(problems):
+            return GradeResult(kind, False, "; ".join(problems[:2]),
+                               status="unavailable")
         return GradeResult(kind, any_ok,
                            "one valid block" if any_ok else f"all invalid: {problems[:2]}")
 
@@ -301,11 +426,16 @@ def _grade_one(grader: Dict, output: str, default_language: str = "") -> GradeRe
         if not blocks:
             return GradeResult(kind, False, f"no fenced {language} block")
         notes = []
+        missing_toolchain = 0
         for block in blocks:
             ran, out, note = run_snippet(block, language)
             if ran and expect.lower() in out.lower():
                 return GradeResult(kind, True, f"printed {expect!r}")
+            if note.startswith("no interpreter"):
+                missing_toolchain += 1
             notes.append(note or "ran without the expected output")
+        if missing_toolchain == len(blocks):
+            return GradeResult(kind, False, notes[0], status="unavailable")
         return GradeResult(kind, False, "; ".join(notes[:2]))
 
     if kind == "line_count":
@@ -341,6 +471,120 @@ def _grade_one(grader: Dict, output: str, default_language: str = "") -> GradeRe
         want = int(grader.get("count", 1))
         got = low.count(needle) if needle else 0
         return GradeResult(kind, got == want, f"{got}x {needle!r}, wanted {want}")
+
+    if kind == "python_behavior" or kind == "js_behavior":
+        from .functional import run_js_behavior, run_python_behavior
+
+        language = _norm_language(str(grader.get("language")
+                                       or ("python" if kind == "python_behavior" else "javascript")))
+        blocks = [b for b in extract_fenced(output, language) if b.strip()]
+        if not blocks:
+            return GradeResult(kind, False, f"no fenced {language} block")
+        probe = run_python_behavior if kind == "python_behavior" else run_js_behavior
+        expect = str(grader.get("expect", ""))
+        stdin_text = str(grader.get("stdin", ""))
+        mode = str(grader.get("mode", "contains"))
+        notes = []
+        status = "ok"
+        for block in blocks:
+            res = probe(block, expect, stdin_text=stdin_text, mode=mode)
+            if res.passed:
+                return GradeResult(kind, True, "behaviour matched")
+            notes.append(res.detail)
+            if res.status != "ok":
+                status = res.status
+        return GradeResult(kind, False, "; ".join(notes[:2]), status=status)
+
+    if kind == "css_computed":
+        from .functional import run_dom_behavior
+
+        language = _norm_language(str(grader.get("language") or "css"))
+        sheets = [b for b in extract_fenced(output, language) if b.strip()]
+        if not sheets:
+            return GradeResult(kind, False, f"no fenced {language} block")
+        selector = str(grader.get("selector", ".box"))
+        html = str(grader.get("html") or _scaffold_for(selector))
+        props = grader.get("props", {}) or {}
+        notes: List[str] = []
+        for sheet in sheets:
+            page = f"<style>{sheet}</style>{html}"
+            res = run_dom_behavior(page, "", [],
+                                   {"style": {"t": {"selector": selector,
+                                                    "props": list(props)}}})
+            if res.status == "unavailable":
+                return GradeResult(kind, False, res.detail, status="unavailable")
+            if not res.passed:
+                continue
+            got = json.loads(res.stdout).get("styles", {}).get("t") or {}
+            bad = []
+            for prop, want in props.items():
+                actual = str(got.get(prop, "")).strip()
+                if not _style_matches(actual, str(want)):
+                    bad.append(f"{prop}={actual!r} (wanted {want!r})")
+            if not bad:
+                return GradeResult(kind, True, f"computed styles matched {list(props)}")
+            notes.append("; ".join(bad))
+        return GradeResult(kind, False, (notes[0] if notes else "no usable sheet"))
+
+    if kind == "dom_behavior":
+        from .functional import run_dom_behavior
+
+        html_lang = _norm_language(str(grader.get("language") or "html"))
+        js_lang = _norm_language(str(grader.get("script_language") or "javascript"))
+        # The task supplies the page scaffold: the model is being asked to wire
+        # behaviour onto *known* markup, so the elements must come from the
+        # task, not from the model's guess at the markup.
+        scaffold = str(grader.get("html", ""))
+        html_blocks = [b for b in extract_fenced(output, html_lang) if b.strip()]
+        js_blocks = [b for b in extract_fenced(output, js_lang) if b.strip()]
+        if not html_blocks and not js_blocks:
+            return GradeResult(kind, False, "no fenced page/script block")
+
+        expect = grader.get("expect", {}) or {}
+        actions = grader.get("actions", []) or []
+        read = grader.get("read", {}) or {}
+
+        # Candidate pages, best first: a complete HTML answer, then the
+        # scaffold with each JS block appended as a script.
+        # Selectors the task will touch.  A generated block usually contains
+        # only the behaviour, and expects the task's markup to exist; but a
+        # model may also write the whole page itself.  Decide per block.
+        needed = _selectors_in(actions, read)
+        candidates: List[Tuple[str, str]] = []
+        for block in html_blocks[:2]:
+            if scaffold and not _block_has_markup_for(block, needed):
+                # Behaviour-only fragment: put it after the task's markup.
+                # The <script> runs during parsing, so it can only see elements
+                # that precede it in the document.
+                candidates.append((scaffold + "\n" + block.strip(), ""))
+            else:
+                candidates.append((block, ""))
+        for script in js_blocks[:2]:
+            candidates.append((scaffold or "<div></div>", script))
+        if not candidates and scaffold:
+            candidates.append((scaffold, ""))
+        if not candidates:
+            return GradeResult(kind, False, "no usable page")
+
+        notes = []
+        last_status = "ok"
+        for page, script in candidates:
+            res = run_dom_behavior(page, script, actions, read)
+            last_status = res.status
+            if res.status == "unavailable":
+                return GradeResult(kind, False, res.detail, status="unavailable")
+            if not res.passed:
+                notes.append(res.detail)
+                continue
+            observed = json.loads(res.stdout).get("dom", {})
+            bad = [f"{k}: got {observed.get(k)!r}, wanted {v!r}"
+                   for k, v in expect.items()
+                   if not _dom_matches(observed.get(k), v)]
+            if not bad:
+                return GradeResult(kind, True, f"page behaved: {observed}")
+            notes.append("; ".join(bad))
+        return GradeResult(kind, False, (notes[0] if notes else "page did not behave"),
+                           status=last_status)
 
     if kind in ("code_contains", "code_regex"):
         language = _norm_language(str(grader.get("language") or default_language))
@@ -400,3 +644,90 @@ def aggregate(scores: Sequence[TaskScore]) -> Dict[str, Dict[str, float]]:
         "rate": (sum(1 for f in all_flags if f) / len(all_flags)) if all_flags else 0.0,
     }
     return table
+
+
+# ---------------------------------------------------------------------------
+# failure taxonomy
+# ---------------------------------------------------------------------------
+#: Ways a generated reply can fail to be gradable at all.  These are reported
+#: separately from ordinary grader failures because they mean something
+#: different: a truncation is a budget problem, an invalid block is a syntax
+#: problem, and an empty reply is a model that said nothing.
+OUTCOME_KINDS = (
+    "ok",              # produced gradable output
+    "empty",           # no text at all
+    "refused",         # apologised instead of answering
+    "budget_exhausted",  # hit max_new_tokens mid-answer
+    "no_code_block",   # a block was required and none was produced
+    "unterminated_block",  # fence opened, never closed
+    "invalid_syntax",  # a block was produced and does not parse
+    "error",           # generation itself raised
+)
+
+
+def _code_task(task: Dict) -> bool:
+    return any(g.get("kind") in ("code_block", "executes", "code_contains",
+                                 "code_regex", "python_behavior",
+                                 "js_behavior", "dom_behavior")
+               for g in task.get("graders", []))
+
+
+_APOLOGY = re.compile(
+    r"^\s*(?:i\s*(?:'m|am)\s+(?:sorry|unable|not able)|"
+    r"sorry|i apologi[sz]e|i cannot|i can'?t|"
+    r"as an ai(?: language)? model|i do not know|i don'?t know|unable to)\b",
+    re.I)
+
+
+def classify_output(task: Dict, text: str,
+                    finish_reason: Optional[str] = None) -> Dict[str, object]:
+    """Explain *how* a reply failed, before asking whether it passed.
+
+    Returns ``{"outcome": <one of OUTCOME_KINDS>, "detail": str}``.  This runs
+    before grading so that a timeout is not silently recorded as "wrong answer".
+    """
+    text = text or ""
+    if not text.strip():
+        if finish_reason == "length":
+            return {"outcome": "budget_exhausted",
+                    "detail": "generated nothing before the token budget ran out"}
+        return {"outcome": "empty", "detail": "no output"}
+
+    if _code_task(task):
+        lang = ""
+        for g in task.get("graders", []):
+            if g.get("kind") in ("code_block", "executes", "code_contains",
+                                 "code_regex", "python_behavior",
+                                 "js_behavior", "dom_behavior"):
+                lang = g.get("language") or lang
+        blocks = extract_fenced(text, lang) if lang else extract_fenced(text)
+        fence_opens = text.count("```")
+        if not blocks:
+            if fence_opens % 2 == 1:
+                return {"outcome": "unterminated_block",
+                        "detail": "a code fence was opened but never closed"}
+            if fence_opens >= 2:
+                # Fences exist but for another language: still a miss, but a
+                # different one from writing no code at all.
+                return {"outcome": "no_code_block",
+                        "detail": f"no fenced {lang or 'code'} block"}
+            if _APOLOGY.match(text):
+                return {"outcome": "refused", "detail": "the reply declines the task"}
+            return {"outcome": "no_code_block",
+                    "detail": f"a code block was required, reply has none"}
+
+        if finish_reason == "length":
+            return {"outcome": "budget_exhausted",
+                    "detail": "the block ended because the token budget ran out"}
+
+        if lang:
+            ok, detail = _validate_block(blocks[0], lang)
+            if detail.startswith("unavailable"):
+                return {"outcome": "ok",
+                        "detail": "syntax could not be checked (no validator)"}
+            if not ok:
+                return {"outcome": "invalid_syntax", "detail": detail}
+
+    if _APOLOGY.match(text):
+        return {"outcome": "refused", "detail": "the reply declines the task"}
+    return {"outcome": "ok", "detail": ""}
