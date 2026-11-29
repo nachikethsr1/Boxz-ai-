@@ -34,8 +34,10 @@ Every threshold below is a *tolerance on regression*, not a claim of achievement
 None of these numbers say the 90% gates from the Phase 3A design are reachable;
 no run in this project has ever scored above 1/9 probes.  The defaults are
 deliberately loose because the measurement resolution is coarse: the probe set
-has 9 items, so one item is 11.1 percentage points, and suite categories have
-between 3 and 40 tasks.
+has 9 items, so one item is 11.1 percentage points. Suite categories are much
+larger than that -- 3a has nine categories of 50-53 tasks, 3a1 has 18/16/15/11 --
+so the smallest category anywhere holds 11 tasks and one task moves it by
+9.09 pp.
 
 =========================  =========  ===========================================
 threshold                  default    rationale
@@ -47,10 +49,14 @@ next_token_drop_pp         5.0        historical spread across four v3 runs was
                                       0.2765 x4 (identical seed-free eval), so
                                       5 pp on a 0-1 scale is well outside any
                                       observed variance
-suite_pass_rate_drop_pp    3.0        smallest suite category has ~3 tasks;
-                                      1/3 = 33 pp, so a category-level drop is
-                                      only meaningful when it exceeds ~3 pp on
-                                      the 514-task aggregate
+suite_pass_rate_drop_pp    3.0        3 pp of 514 tasks = 15.4 tasks. Wilson
+                                      95% CI half-width on 514 tasks is 1.26 pp
+                                      at a 2% pass rate and 1.91 pp at 5%, so
+                                      3 pp clears sampling noise for the
+                                      aggregate. It is a noise floor, NOT a
+                                      per-category test: 3 pp of an 11-task
+                                      category is 0.33 tasks, which is why
+                                      category_fail_regression exists.
 category_fail_regression   2          allow at most 2 categories to worsen, so a
                                       single thin category cannot veto a run on
                                       its own
