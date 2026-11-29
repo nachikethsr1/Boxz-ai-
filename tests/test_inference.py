@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -223,15 +225,23 @@ def test_generate_ids_does_not_leak_stop_token():
 
     generate_ids() decodes with skip_special_tokens=False, so the token that
     triggered the stop used to appear literally as "<|end|>" in every reply.
-    Uses the real tokenizer + checkpoint when available; skipped otherwise.
+
+    Uses the real tokenizer when available.  The *checkpoint* is not needed:
+    this test supplies its own stub model that forces the stop token, so the
+    only real artefact it requires is the tokenizer.  The previous version
+    called ``load_checkpoint`` before the skip guard, so it raised
+    ``FileNotFoundError`` instead of skipping when the weights were absent --
+    reporting a missing binary as a test failure on every run.
     """
     import numpy as np
     from boxz.config import GenerationConfig
     from boxz.inference.generator import generate_ids
-    from boxz.training.checkpoint import load_checkpoint
+    from boxz.tokenizer.bpe import BPETokenizer
 
-    ck = load_checkpoint("checkpoints/v3-sft/best")
-    tok = ck.tokenizer
+    tok_path = Path(__file__).resolve().parents[1] / "data/processed/v3/tokenizer.json"
+    if not tok_path.exists():
+        pytest.skip(f"frozen tokenizer absent: {tok_path}")
+    tok = BPETokenizer.load(str(tok_path))
     end = tok.special_id("<|end|>")
 
     class _M:
