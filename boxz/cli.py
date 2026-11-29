@@ -440,6 +440,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="external backup path that must exist for preflight")
     t.set_defaults(func=cmd_train)
 
+    mix = sub.add_parser("mixture", help="mixture manifest utilities")
+    mix_sub = mix.add_subparsers(dest="mixture_command", required=True)
+    mv = mix_sub.add_parser("verify", help="verify a mixture manifest (read-only)")
+    mv.add_argument("--manifest", required=True, help="path to mixture manifest JSON")
+    mv.set_defaults(func=cmd_mixture_verify)
+
     s = sub.add_parser("sample", help="generate text from a checkpoint")
     s.add_argument("--checkpoint", required=True)
     s.add_argument("--prompt", default="")
@@ -560,6 +566,69 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--json", default="benchmarks/latest.json")
     b.set_defaults(func=cmd_benchmark)
     return p
+
+
+def cmd_mixture_verify(args: argparse.Namespace) -> int:
+    """Read-only verification of a mixture manifest and its source files."""
+    import hashlib
+
+    manifest_path = Path(args.manifest)
+    if not manifest_path.exists():
+        print(f"[mixture verify] FAIL: manifest not found: {manifest_path}", file=sys.stderr)
+        return 1
+    try:
+        man = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"[mixture verify] FAIL: invalid JSON in {manifest_path}: {exc}", file=sys.stderr)
+        return 1
+
+    errors = []
+    for req in ("sources", "realised", "target_tokens", "tolerance_pp"):
+        if req not in man:
+            errors.append(f"missing required manifest key: {req!r}")
+    if errors:
+        for e in errors:
+            print(f"[mixture verify] FAIL: {e}", file=sys.stderr)
+        return 1
+
+    tol_pp = float(man["tolerance_pp"])
+    sources = man["sources"]
+    realised = man["realised"]
+    if not isinstance(sources, list) or not isinstance(realised, dict):
+        print("[mixture verify] FAIL: 'sources' must be a list and 'realised' a dict", file=sys.stderr)
+        return 1
+
+    for src in sources:
+        name = src.get("name", "<unnamed>")
+        src_path = Path(src.get("path", ""))
+        if not src_path.exists():
+            errors.append(f"source {name!r} missing file: {src_path}")
+            continue
+        expected_sha = src.get("sha256")
+        if expected_sha:
+            actual_sha = hashlib.sha256(src_path.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                errors.append(
+                    f"source {name!r} sha256 mismatch: expected {expected_sha}, got {actual_sha}"
+                )
+        if name not in realised:
+            errors.append(f"source {name!r} missing from 'realised' section")
+            continue
+        r = realised[name]
+        if "requested_share" in r and "realised_share" in r:
+            diff_pp = abs(float(r["realised_share"]) - float(r["requested_share"])) * 100.0
+            if diff_pp > tol_pp:
+                errors.append(
+                    f"source {name!r} share drift {diff_pp:.2f} pp exceeds tolerance {tol_pp:.2f} pp"
+                )
+
+    if errors:
+        for e in errors:
+            print(f"[mixture verify] FAIL: {e}", file=sys.stderr)
+        return 1
+
+    print(f"[mixture verify] OK: {manifest_path} ({len(sources)} sources verified)")
+    return 0
 
 
 def main(argv=None) -> int:
