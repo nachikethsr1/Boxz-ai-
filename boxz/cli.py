@@ -32,6 +32,34 @@ def _print(obj) -> None:
     print(json.dumps(obj, indent=2, default=str))
 
 
+def _cfg_path_for_preflight(cfg, args) -> str:
+    """Persist the effective config so preflight checks exactly what will run.
+
+    Overrides supplied with ``--set`` are not visible to the preflight otherwise,
+    and checking a different config than the one being trained would be worse
+    than not checking at all.
+    """
+    import tempfile
+
+    fd, path = tempfile.mkstemp(suffix=".json", prefix="boxz-preflight-")
+    with open(fd, "w", encoding="utf-8") as fh:
+        json.dump(cfg.to_dict(), fh, indent=2)
+    return path
+
+
+def _mixture_file_for(manifest: "str | None"):
+    """The mixture .txt a manifest describes, if it still exists on disk."""
+    if not manifest:
+        return None
+    from pathlib import Path as _P
+    try:
+        data = json.loads(_P(manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    out = data.get("output")
+    return out if out and _P(out).exists() else None
+
+
 def cmd_train(args: argparse.Namespace) -> int:
     from boxz.training import Trainer
 
@@ -61,6 +89,29 @@ def cmd_train(args: argparse.Namespace) -> int:
         else:
             val = value
         setattr(target, key, val)
+
+    if args.mixture:
+        cfg.mixture_manifest = args.mixture
+
+    # --preflight is opt-in so that historical configs keep training exactly as
+    # they did.  When asked for, nothing is trained until every assertion passes.
+    if getattr(args, "preflight", False):
+        from boxz.training.preflight import assert_preflight, preflight
+
+        result = preflight(
+            args.config if args.config else _cfg_path_for_preflight(cfg, args),
+            tokenizer_path=cfg.data.tokenizer_path,
+            mixture_manifest=cfg.mixture_manifest,
+            mixture_path=_mixture_file_for(cfg.mixture_manifest),
+            external_backups=list(getattr(args, "backup", []) or []),
+            require_mixture=bool(cfg.mixture_manifest),
+        )
+        for check in result.checks:
+            mark = "ok  " if check.ok else "FAIL"
+            print(f"[preflight] {mark} {check.name}: {check.detail}",
+                  file=sys.stderr if not check.ok else sys.stdout)
+        assert_preflight(result)
+        print("[preflight] all checks passed", file=sys.stderr)
 
     trainer = Trainer(cfg, verbose=not args.quiet)
     report = trainer.fit()
@@ -363,6 +414,13 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--set", action="append", help="override e.g. model.n_layer=6")
     t.add_argument("--quiet", action="store_true")
     t.add_argument("--report")
+    t.add_argument("--preflight", action="store_true",
+                   help="run start-up assertions (tokenizer sha256, frozen "
+                        "architecture, mixture integrity) and refuse to train "
+                        "if any fail")
+    t.add_argument("--mixture", help="mixture manifest for balanced batches")
+    t.add_argument("--backup", action="append", default=[],
+                   help="external backup path that must exist (used with --preflight)")
     t.set_defaults(func=cmd_train)
 
     s = sub.add_parser("sample", help="generate text from a checkpoint")
@@ -491,6 +549,15 @@ def main(argv=None) -> int:
         if "registered as unusable" in msg:
             print(f"boxz: {msg}", file=sys.stderr)
             return 2
+        raise
+    except RuntimeError as exc:
+        # A failed preflight must stop before training, with its own exit code
+        # so that a wrapper script cannot mistake it for a generic crash.
+        from boxz.training.preflight import PreflightError
+
+        if isinstance(exc, PreflightError):
+            print(f"boxz: refusing to start: {exc}", file=sys.stderr)
+            return 3
         raise
 
 
