@@ -41,7 +41,7 @@ class CausalSelfAttention(Module):
         self.n_head = n_head
         self.head_dim = d_model // n_head
         self.context_length = context_length
-        self.dropout = Dropout(dropout)
+        self.register_module("dropout", Dropout(dropout))
         std = float(residual_std if residual_std is not None else 0.02)
         self.register_module("qkv_proj", Linear(d_model, 3 * d_model, bias=bias, rng=rng))
         self.register_module("o_proj", Linear(d_model, d_model, bias=bias, rng=rng, std=std))

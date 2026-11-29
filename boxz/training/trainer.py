@@ -32,7 +32,7 @@ from ..engine.optim import AdamW, LRSchedule
 from ..engine.rng import make_rng, seed_everything
 from ..model.transformer import BoxzLM, build_model
 from ..tokenizer.bpe import BPETokenizer
-from .checkpoint import load_checkpoint, save_checkpoint
+from .checkpoint import compute_mixture_digest, load_checkpoint, save_checkpoint
 from .evaluate import evaluate_loss
 
 __all__ = ["Trainer", "TrainReport"]
@@ -60,6 +60,16 @@ class TrainReport:
             "seconds": round(self.seconds, 1),
             "tokens_per_second": round(self.tokens_seen / max(self.seconds, 1e-9), 1),
         }
+
+
+def _iter_dropouts(mod) -> list:
+    from ..engine.layers import Dropout
+    out = []
+    if isinstance(mod, Dropout):
+        out.append(mod)
+    for child in getattr(mod, "_modules", {}).values():
+        out.extend(_iter_dropouts(child))
+    return out
 
 
 class Trainer:
@@ -93,6 +103,9 @@ class Trainer:
         # (evaluate_loss), because a held-out measurement must be unchanged by
         # how training batches are drawn.  Only *training* batches change.
         self.batch_sampler = batch_sampler
+        self._mixture_manifest: Optional[Dict[str, Any]] = None
+        if getattr(cfg, "mixture_manifest", None):
+            self._mixture_manifest = json.loads(Path(cfg.mixture_manifest).read_text(encoding="utf-8"))
         if self.batch_sampler is None and getattr(cfg, "mixture_manifest", None):
             from .mixture import MixtureSampler
             if verbose:
@@ -114,6 +127,8 @@ class Trainer:
 
         # -- model / optimiser -------------------------------------------
         self.model = model or build_model(cfg.model, seed=cfg.seed)
+        for idx, mod in enumerate(_iter_dropouts(self.model)):
+            mod.seed(cfg.seed + 1000 + idx)
         if model is not None and model.cfg.vocab_size != tokenizer.vocab_size:
             raise ValueError("model and tokenizer vocabularies differ")
         if cfg.init_from and model is None:
@@ -169,6 +184,23 @@ class Trainer:
     # ------------------------------------------------------------------
     def _resume(self, path: str) -> None:
         ckpt = load_checkpoint(path)
+        if self._mixture_manifest is not None:
+            current_sha = compute_mixture_digest(self._mixture_manifest)
+            if ckpt.mixture_sha256 is None:
+                raise ValueError(
+                    f"cannot resume mixture run from legacy checkpoint {path} "
+                    "without mixture_manifest.json"
+                )
+            if ckpt.mixture_sha256 != current_sha:
+                raise ValueError(
+                    f"mixture manifest mismatch on resume: "
+                    f"checkpoint={ckpt.mixture_sha256}, current={current_sha}"
+                )
+        elif ckpt.mixture_sha256 is not None:
+            raise ValueError(
+                f"checkpoint {path} was trained with mixture_sha256={ckpt.mixture_sha256}, "
+                "but current run has no mixture_manifest"
+            )
         self.model.load_state_dict(ckpt.model.state_dict())
         if ckpt.optimizer_state:
             try:
@@ -187,6 +219,22 @@ class Trainer:
                 self.rng.bit_generator.state = rng_state
             except (KeyError, TypeError, ValueError) as exc:  # pragma: no cover
                 self._say(f"[train] could not restore rng state: {exc}")
+        dropout_states = ckpt.train_state.get("dropout_rng_states")
+        if dropout_states:
+            dropouts = _iter_dropouts(self.model)
+            for mod, st in zip(dropouts, dropout_states):
+                try:
+                    mod._rng.bit_generator.state = st
+                except (KeyError, TypeError, ValueError):  # pragma: no cover
+                    pass
+        sampler_state = ckpt.train_state.get("sampler_rng_state")
+        if sampler_state and self.batch_sampler is not None and hasattr(self.batch_sampler, "rng"):
+            try:
+                self.batch_sampler.rng.bit_generator.state = sampler_state
+            except (KeyError, TypeError, ValueError):  # pragma: no cover
+                pass
+        if "schedule_max_steps" in ckpt.train_state:
+            self.schedule.max_steps = int(ckpt.train_state["schedule_max_steps"])
         self._say(f"[train] resumed from {path} at step {self.step}")
 
     # ------------------------------------------------------------------
@@ -337,6 +385,15 @@ class Trainer:
     # ------------------------------------------------------------------
     def _save(self, tag: str) -> Path:
         d = self.run_dir / tag
+        dropout_states = [
+            m._rng.bit_generator.state
+            for m in _iter_dropouts(self.model)
+        ]
+        sampler_state = (
+            self.batch_sampler.rng.bit_generator.state
+            if self.batch_sampler is not None and hasattr(self.batch_sampler, "rng")
+            else None
+        )
         save_checkpoint(
             d, self.model, self.tokenizer, self.cfg,
             train_state={
@@ -344,8 +401,12 @@ class Trainer:
                 "best_val_loss": self.best_val_loss,
                 "history": self.history[-200:],
                 "rng_state": self.rng.bit_generator.state,
+                "dropout_rng_states": dropout_states,
+                "sampler_rng_state": sampler_state,
+                "schedule_max_steps": self.schedule.max_steps,
             },
             optimizer_state=self.optimizer.state_dict(),
+            mixture_manifest=self._mixture_manifest,
         )
         return d
 

@@ -83,7 +83,7 @@ class ModelConfig:
         emb = v * d if self.tied_embeddings else 2 * v * d
         per_layer = 4 * d * d + (4 * d if self.bias else 0)      # attention projections
         per_layer += 2 * f * d + (f + d if self.bias else 0)     # MLP
-        per_layer += (2 * d if self.norm == "layernorm" else d)  # two norms
+        per_layer += (4 * d if self.norm == "layernorm" else 2 * d)  # two norms (ln_attn + ln_mlp)
         total = emb + l * per_layer + (2 * d if self.norm == "layernorm" else d)
         if self.pos_embeddings == "learned":
             total += self.context_length * d

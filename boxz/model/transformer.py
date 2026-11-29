@@ -50,7 +50,7 @@ class MLP(Module):
         res_std = cfg.init_std / np.sqrt(max(1, 2 * cfg.n_layer)) * cfg.residual_init_scale
         self.register_module("fc_in", Linear(d, f, bias=cfg.bias, rng=rng, std=cfg.init_std))
         self.register_module("fc_out", Linear(f, d, bias=cfg.bias, rng=rng, std=res_std))
-        self.dropout = Dropout(cfg.dropout)
+        self.register_module("dropout", Dropout(cfg.dropout))
         self.activation = cfg.activation
 
     def forward(self, x: Tensor) -> Tensor:
@@ -102,7 +102,7 @@ class BoxzLM(Module):
             self.register_module(f"blocks.{i}", blk)
 
         self.register_module("ln_final", _norm_layer(cfg, d))
-        self.dropout = Dropout(cfg.dropout)
+        self.register_module("dropout", Dropout(cfg.dropout))
         if not cfg.tied_embeddings:
             lm_head = Linear(d, v, bias=False, rng=rng, std=cfg.init_std)
             self.register_module("lm_head", lm_head)

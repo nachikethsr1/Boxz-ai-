@@ -16,6 +16,7 @@ experiments: ``load_checkpoint`` accepts either.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -30,7 +31,19 @@ from ..config import ModelConfig, TrainConfig
 from ..model.transformer import BoxzLM
 from ..tokenizer.bpe import BPETokenizer
 
-__all__ = ["Checkpoint", "save_checkpoint", "load_checkpoint", "latest_checkpoint"]
+__all__ = [
+    "Checkpoint",
+    "save_checkpoint",
+    "load_checkpoint",
+    "latest_checkpoint",
+    "compute_mixture_digest",
+]
+
+
+def compute_mixture_digest(manifest: Dict[str, Any]) -> str:
+    """Canonical SHA-256 digest of a mixture manifest dictionary."""
+    canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -42,6 +55,8 @@ class Checkpoint:
     train_state: Dict[str, Any]
     optimizer_state: Optional[Dict[str, Any]]
     path: Path
+    mixture_manifest: Optional[Dict[str, Any]] = None
+    mixture_sha256: Optional[str] = None
 
 
 def _atomic_savez(path: Path, arrays: Dict[str, Any]) -> None:
@@ -71,12 +86,20 @@ def save_checkpoint(
     train_state: Optional[Dict[str, Any]] = None,
     optimizer_state: Optional[Dict[str, Any]] = None,
     keep_last: int = 3,
+    mixture_manifest: Optional[Dict[str, Any]] = None,
 ) -> Path:
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
     state = dict(train_state or {})
     state.setdefault("saved_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     state.setdefault("parameters", model.num_parameters())
+    if mixture_manifest is not None:
+        mix_digest = compute_mixture_digest(mixture_manifest)
+        state["mixture_sha256"] = mix_digest
+        mix_payload = {"manifest": mixture_manifest, "sha256": mix_digest}
+        (d / "mixture_manifest.json").write_text(
+            json.dumps(mix_payload, indent=2, sort_keys=True), encoding="utf-8"
+        )
 
     # Write each array file to a temporary name and rename into place.  The
     # process can be SIGKILLed by the OOM killer at any moment during a save;
@@ -179,7 +202,41 @@ def load_checkpoint(
             if "." not in k:
                 state[k] = v
         opt_state = state
-    return Checkpoint(model, tok, mc, tc, train_state, opt_state, p)
+    mix_manifest: Optional[Dict[str, Any]] = None
+    mix_sha256: Optional[str] = None
+    mix_path = p / "mixture_manifest.json"
+    expected_sha = train_state.get("mixture_sha256")
+    if mix_path.exists():
+        try:
+            mix_payload = json.loads(mix_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"corrupted mixture_manifest.json in checkpoint {p}: {exc}") from exc
+        if not isinstance(mix_payload, dict) or "manifest" not in mix_payload or "sha256" not in mix_payload:
+            raise ValueError(f"corrupted mixture_manifest.json in checkpoint {p}: missing 'manifest' or 'sha256'")
+        mix_manifest = mix_payload["manifest"]
+        mix_sha256 = mix_payload["sha256"]
+        if not isinstance(mix_manifest, dict):
+            raise ValueError(f"corrupted mixture_manifest.json in checkpoint {p}: 'manifest' must be an object")
+        actual_sha = compute_mixture_digest(mix_manifest)
+        if actual_sha != mix_sha256:
+            raise ValueError(
+                f"corrupted mixture_manifest.json in checkpoint {p}: "
+                f"digest mismatch (stored={mix_sha256}, computed={actual_sha})"
+            )
+        if expected_sha is not None and expected_sha != actual_sha:
+            raise ValueError(
+                f"mixture_sha256 mismatch between train_state.json ({expected_sha}) "
+                f"and mixture_manifest.json ({actual_sha}) in {p}"
+            )
+    elif expected_sha is not None:
+        raise ValueError(
+            f"missing mixture_manifest.json in checkpoint {p} (expected sha256 {expected_sha})"
+        )
+    return Checkpoint(
+        model, tok, mc, tc, train_state, opt_state, p,
+        mixture_manifest=mix_manifest,
+        mixture_sha256=mix_sha256,
+    )
 
 
 def latest_checkpoint(directory: Union[str, Path]) -> Optional[Path]:
