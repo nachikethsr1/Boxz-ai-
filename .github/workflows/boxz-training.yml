@@ -1,0 +1,120 @@
+name: Boxz v3-prime Training (10,000 steps)
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_steps:
+        description: "Total optimizer steps"
+        required: false
+        default: "10000"
+      resume_from:
+        description: "Optional checkpoint path to resume from"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Reconstruct deterministic tokenizer and Phase 2B corpus
+        run: |
+          python -m boxz.data.prepare_v3
+          python -m boxz.data.build_tokenizer_v3
+          python -m boxz.data.fetch_p2b
+          python -m boxz.data.build_p2b
+
+      - name: Verify tokenizer SHA-256
+        run: |
+          echo "b650def303cdfeef845fcf7cf32b2fb0896e90824a9706f9a54ebd40cc2dfe43  data/processed/v3/tokenizer.json" | sha256sum -c -
+
+      - name: Build and verify Option A mixture + v3-prime init checkpoint
+        run: |
+          python - << 'EOF'
+          import json
+          from boxz.config import ModelConfig
+          from boxz.model.transformer import build_model
+          from boxz.tokenizer.bpe import BPETokenizer
+          from boxz.training.checkpoint import save_checkpoint
+          from boxz.training.mixture.builder import MixtureSpec, Stratum, build_mixture
+
+          tok = BPETokenizer.load("data/processed/v3/tokenizer.json")
+          p2b = "data/processed/p2b/p2b_train.txt"
+          sft = "data/processed/v3/v3_train.jsonl"
+          spec = MixtureSpec(
+              strata=[
+                  Stratum(name="sft_replay", path=sft, share=0.15, fmt="jsonl", instruction=True),
+                  Stratum(name="p2b_instructions", path=p2b, share=0.15, fmt="doc", kinds=("instruction",), instruction=True),
+                  Stratum(name="python", path=p2b, share=0.20, fmt="doc", kinds=("python",)),
+                  Stratum(name="javascript_and_threejs", path=p2b, share=0.235, fmt="doc", kinds=("javascript",)),
+                  Stratum(name="html", path=p2b, share=0.10, fmt="doc", kinds=("html",)),
+                  Stratum(name="css", path=p2b, share=0.015, fmt="doc", kinds=("css",)),
+                  Stratum(name="text", path=p2b, share=0.15, fmt="doc", kinds=("text",)),
+              ],
+              total_tokens=4_000_000,
+              tolerance_pp=1.0,
+              seed=1337,
+          )
+          build_mixture(spec, tok, out_path="data/processed/v3_prime_mix/mixture.txt")
+
+          mc = ModelConfig.from_dict(json.load(open("configs/boxz-26m.json"))["model"])
+          model = build_model(mc, seed=1337)
+          assert model.num_parameters() == 26_208_000
+          save_checkpoint(
+              "checkpoints/v3-prime/init",
+              model,
+              tok,
+              train_state={"step": 0, "tokens_seen": 0, "identity": "v3-prime"},
+          )
+          EOF
+          boxz mixture verify --manifest data/processed/v3_prime_mix/mixture.txt.manifest.json
+
+      - name: Run 10,000-step v3-prime training
+        run: |
+          RESUME_ARG=""
+          if [ -n "${{ github.event.inputs.resume_from }}" ]; then
+            RESUME_ARG="--set resume=${{ github.event.inputs.resume_from }}"
+          fi
+          boxz train \
+            --config configs/boxz-26m.json \
+            --mixture data/processed/v3_prime_mix/mixture.txt.manifest.json \
+            --backup checkpoints/v3-prime/init/model.npz \
+            --set init_from=checkpoints/v3-prime/init \
+            --set checkpoint_dir=checkpoints/v3-prime/run_10k \
+            --set batch_size=1 \
+            --set grad_accum_steps=1 \
+            --set max_steps=${{ github.event.inputs.max_steps }} \
+            --set checkpoint_interval=500 \
+            --set eval_interval=250 \
+            --set data.dataset=data/processed/p2b/p2b_val.txt \
+            $RESUME_ARG
+
+      - name: Upload latest checkpoint and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boxz-v3-prime-latest-${{ github.run_id }}
+          path: |
+            checkpoints/v3-prime/run_10k/best/
+            checkpoints/v3-prime/run_10k/latest/
+            checkpoints/v3-prime/run_10k/*.log
+            checkpoints/v3-prime/run_10k/*.jsonl
+          retention-days: 30

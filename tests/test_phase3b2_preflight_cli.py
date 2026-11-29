@@ -45,17 +45,17 @@ class TestCLISurface:
     def test_train_accepts_preflight_flags(self):
         from boxz.cli import build_parser
         args = build_parser().parse_args(
-            ["train", "--config", "x.json", "--preflight",
+            ["train", "--config", "x.json", "--no-preflight",
              "--mixture", "m.manifest.json", "--backup", "/tmp/b"])
-        assert args.preflight is True
+        assert args.no_preflight is True
         assert args.mixture == "m.manifest.json"
         assert args.backup == ["/tmp/b"]
 
-    def test_preflight_is_off_by_default(self):
-        """Historical configs must keep training exactly as before."""
+    def test_preflight_is_on_by_default(self):
+        """Preflight is mandatory by default unless --no-preflight is passed."""
         from boxz.cli import build_parser
         args = build_parser().parse_args(["train", "--config", "x.json"])
-        assert args.preflight is False
+        assert args.no_preflight is False
         assert args.mixture is None
 
 
@@ -67,7 +67,7 @@ class TestPreflightBlocksTraining:
         cfg = _write_cfg(tmp_path, data={"tokenizer_path": str(tmp_path / "gone.json")})
         external = tmp_path / "backup.bin"
         external.write_bytes(b"x")
-        code = main(["train", "--config", str(cfg), "--preflight",
+        code = main(["train", "--config", str(cfg),
                      "--quiet", "--backup", str(external)])
         assert code == 3
         assert not (tmp_path / "ck").exists()
@@ -78,7 +78,7 @@ class TestPreflightBlocksTraining:
         cfg = _write_cfg(tmp_path, data={"tokenizer_path": str(impostor)})
         external = tmp_path / "b.bin"
         external.write_bytes(b"x")
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet",
+        assert main(["train", "--config", str(cfg), "--quiet",
                      "--backup", str(external)]) == 3
         assert not (tmp_path / "ck").exists()
 
@@ -86,7 +86,7 @@ class TestPreflightBlocksTraining:
         cfg = _write_cfg(tmp_path, model={"vocab_size": 8192, "context_length": 512})
         external = tmp_path / "b.bin"
         external.write_bytes(b"x")
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet",
+        assert main(["train", "--config", str(cfg), "--quiet",
                      "--backup", str(external)]) == 3
         assert not (tmp_path / "ck").exists()
 
@@ -94,7 +94,7 @@ class TestPreflightBlocksTraining:
         if not TOKENIZER.exists():
             pytest.skip("frozen tokenizer absent")
         cfg = _write_cfg(tmp_path)
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet"]) == 3
+        assert main(["train", "--config", str(cfg), "--quiet"]) == 3
         assert not (tmp_path / "ck").exists()
 
     def test_backup_inside_repository_is_not_accepted(self, tmp_path):
@@ -102,7 +102,7 @@ class TestPreflightBlocksTraining:
             pytest.skip("frozen tokenizer absent")
         cfg = _write_cfg(tmp_path)
         inside = REPO / "checkpoints/README.md"
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet",
+        assert main(["train", "--config", str(cfg), "--quiet",
                      "--backup", str(inside)]) == 3
 
     def test_preflight_error_lists_every_failure_at_once(self, tmp_path):
@@ -174,7 +174,7 @@ class TestPreflightPasses:
             batch_size=1, max_steps=1, eval_interval=100, log_interval=100,
             warmup_steps=1,
         )
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet",
+        assert main(["train", "--config", str(cfg), "--quiet",
                      "--backup", str(external)]) == 3
         assert not (tmp_path / "ck").exists()
 
@@ -208,7 +208,7 @@ class TestExitCodes:
         cfg = _write_cfg(tmp_path, data={"tokenizer_path": str(tmp_path / "no.json")})
         external = tmp_path / "b.bin"
         external.write_bytes(b"x")
-        assert main(["train", "--config", str(cfg), "--preflight", "--quiet",
+        assert main(["train", "--config", str(cfg), "--quiet",
                      "--backup", str(external)]) == 3
 
     def test_preflight_error_type_is_runtime_error(self):

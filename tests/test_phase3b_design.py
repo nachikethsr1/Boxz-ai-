@@ -98,7 +98,10 @@ def test_design_report_states_the_measured_share():
 
 
 def test_p2b_corpus_composition_anchor():
-    man = json.loads((REPO / "data/processed/p2b/manifest.json").read_text())
+    p = REPO / "data/processed/p2b/manifest.json"
+    if not p.exists():
+        pytest.skip("data/processed/p2b/manifest.json not present in clean checkout")
+    man = json.loads(p.read_text())
     assert man["train"]["chars"] == 3_419_409
     lang = man["chars_by_language"]
     share = lang["instruction"] / man["train"]["chars"]
@@ -107,8 +110,10 @@ def test_p2b_corpus_composition_anchor():
 
 
 def test_tokenizer_has_not_changed():
-    h = hashlib.sha256(
-        (REPO / "data/processed/v3/tokenizer.json").read_bytes()).hexdigest()
+    p = REPO / "data/processed/v3/tokenizer.json"
+    if not p.exists():
+        pytest.skip("data/processed/v3/tokenizer.json not present in clean checkout")
+    h = hashlib.sha256(p.read_bytes()).hexdigest()
     assert h.startswith("b650def3")
 
 
