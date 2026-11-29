@@ -62,6 +62,16 @@ class TrainReport:
         }
 
 
+def _iter_dropouts(mod) -> list:
+    from ..engine.layers import Dropout
+    out = []
+    if isinstance(mod, Dropout):
+        out.append(mod)
+    for child in getattr(mod, "_modules", {}).values():
+        out.extend(_iter_dropouts(child))
+    return out
+
+
 class Trainer:
     def __init__(
         self,
@@ -117,6 +127,8 @@ class Trainer:
 
         # -- model / optimiser -------------------------------------------
         self.model = model or build_model(cfg.model, seed=cfg.seed)
+        for idx, mod in enumerate(_iter_dropouts(self.model)):
+            mod.seed(cfg.seed + 1000 + idx)
         if model is not None and model.cfg.vocab_size != tokenizer.vocab_size:
             raise ValueError("model and tokenizer vocabularies differ")
         if cfg.init_from and model is None:
@@ -207,6 +219,22 @@ class Trainer:
                 self.rng.bit_generator.state = rng_state
             except (KeyError, TypeError, ValueError) as exc:  # pragma: no cover
                 self._say(f"[train] could not restore rng state: {exc}")
+        dropout_states = ckpt.train_state.get("dropout_rng_states")
+        if dropout_states:
+            dropouts = _iter_dropouts(self.model)
+            for mod, st in zip(dropouts, dropout_states):
+                try:
+                    mod._rng.bit_generator.state = st
+                except (KeyError, TypeError, ValueError):  # pragma: no cover
+                    pass
+        sampler_state = ckpt.train_state.get("sampler_rng_state")
+        if sampler_state and self.batch_sampler is not None and hasattr(self.batch_sampler, "rng"):
+            try:
+                self.batch_sampler.rng.bit_generator.state = sampler_state
+            except (KeyError, TypeError, ValueError):  # pragma: no cover
+                pass
+        if "schedule_max_steps" in ckpt.train_state:
+            self.schedule.max_steps = int(ckpt.train_state["schedule_max_steps"])
         self._say(f"[train] resumed from {path} at step {self.step}")
 
     # ------------------------------------------------------------------
@@ -357,6 +385,15 @@ class Trainer:
     # ------------------------------------------------------------------
     def _save(self, tag: str) -> Path:
         d = self.run_dir / tag
+        dropout_states = [
+            m._rng.bit_generator.state
+            for m in _iter_dropouts(self.model)
+        ]
+        sampler_state = (
+            self.batch_sampler.rng.bit_generator.state
+            if self.batch_sampler is not None and hasattr(self.batch_sampler, "rng")
+            else None
+        )
         save_checkpoint(
             d, self.model, self.tokenizer, self.cfg,
             train_state={
@@ -364,6 +401,9 @@ class Trainer:
                 "best_val_loss": self.best_val_loss,
                 "history": self.history[-200:],
                 "rng_state": self.rng.bit_generator.state,
+                "dropout_rng_states": dropout_states,
+                "sampler_rng_state": sampler_state,
+                "schedule_max_steps": self.schedule.max_steps,
             },
             optimizer_state=self.optimizer.state_dict(),
             mixture_manifest=self._mixture_manifest,
