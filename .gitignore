@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+
+# Rust
+rust/boxz_rust/target/
+Cargo.lock.orig
+
+# Model artefacts (large binaries stay out of git -- see docs/TRAINING.md)
+checkpoints/*/
+checkpoints/**/
+!checkpoints/README.md
+*.npz
+*.npy
+*.pt
+*.safetensors
+
+# Datasets (downloaded on demand; see data/sources/*.json for provenance)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Logs and transient reports
+logs/
+benchmarks/*.json
+reports/*.json
+# Provenance for the Phase 3A evaluation suite is source, not output.
+!reports/SUITE3A_MANIFEST.json
+!reports/SUITE3A1_MANIFEST.json
+reports/suite3a/*
+!reports/suite3a/.gitkeep
+
+# Neural benchmark results ARE versioned: a benchmark that cannot be compared
+# against its predecessor cannot show improvement.  Each run is timestamped and
+# immutable; index.jsonl accumulates one line per run.  Everything else under
+# reports/ stays transient.
+!reports/neural/
+# Provenance records are evidence, not transient output: package versions and
+# the recovery manifest are how a future run proves what it actually used.
+!reports/npm_versions_*.json
+!reports/RECOVERY_PREP_MANIFEST.json
+!reports/p2b/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+tmp_*.py
+out.txt
+
+# Generated bundles (not source)
+boxz-ready*.zip
+
+# Durable checkpoint backups: shards are committed so trained weights survive a
+# sandbox wipe (see boxz/training/backup.py).  The raw .npz stays ignored.
+!backups/
+backups/**/*.bin
+
+# Optional DOM harness: the pinned version lives in package.json, not in git.
+tools/browser_probe/node_modules/
+tools/browser_probe/package-lock.json

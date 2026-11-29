@@ -1,0 +1,59 @@
+{
+  "generated": "2026-11-27",
+  "suite_version": "3a.1",
+  "corpora": {
+    "3a": {
+      "tasks": 454,
+      "frozen": true,
+      "digest": "629d036fc5b63661b6ae040c8fc22ccb29e0afc3702cfb9395f69d376f111e2a",
+      "note": "unchanged since Phase 3A commit bbaa0a5"
+    },
+    "3a1": {
+      "tasks": 60,
+      "frozen": false,
+      "digest": "ed7d67247ef5b014d9729bc5ebc916ad34f7a3e24f60d28587813556f4280943",
+      "composition_tasks": 15,
+      "categories": {
+        "python": 18,
+        "javascript": 16,
+        "html_css": 11,
+        "composition": 15
+      }
+    },
+    "all": {
+      "tasks": 514
+    }
+  },
+  "grader_kinds_3a1": {
+    "code_block": 45,
+    "python_behavior": 18,
+    "js_behavior": 16,
+    "css_computed": 11,
+    "dom_behavior": 15
+  },
+  "dimensions": [
+    "syntax",
+    "semantic",
+    "functional",
+    "instruction",
+    "composition"
+  ],
+  "functional_toolchains": {
+    "python": "built-in interpreter",
+    "javascript": "node v22.22.3",
+    "dom": "jsdom 31.0.1 (275 KB tarball, 23 MB installed, 7.7 ms/document)"
+  },
+  "leakage_audit_3a1": {
+    "exact": 0,
+    "near_duplicate": 0,
+    "tasks_audited": 60,
+    "sources": [
+      "v3_train",
+      "v3_val",
+      "pretrain_sft_clean",
+      "pretrain_rebuild",
+      "p2b_train",
+      "p2b_corpus"
+    ]
+  }
+}

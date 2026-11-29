@@ -1,0 +1,79 @@
+{
+  "generated": "2026-11-27",
+  "suite_version": "3a.1",
+  "suite_sha256_tasks_scoring": "f942a97215ff8dd512de03cbd3408f4b609dd78c4b4d9ce2727e042f81eb384f",
+  "total_tasks": 454,
+  "min_per_category": 50,
+  "categories": {
+    "language": {
+      "title": "General language understanding",
+      "count": 53
+    },
+    "instruction": {
+      "title": "Conversation and instruction following",
+      "count": 50
+    },
+    "python": {
+      "title": "Python coding",
+      "count": 51
+    },
+    "html_css": {
+      "title": "HTML and CSS",
+      "count": 50
+    },
+    "javascript": {
+      "title": "JavaScript",
+      "count": 50
+    },
+    "threejs": {
+      "title": "Three.js",
+      "count": 50
+    },
+    "reasoning": {
+      "title": "Code reasoning",
+      "count": 50
+    },
+    "debugging": {
+      "title": "Debugging",
+      "count": 50
+    },
+    "composition": {
+      "title": "Multi-step project composition",
+      "count": 50
+    }
+  },
+  "grader_kinds": {
+    "code_block": 248,
+    "code_contains": 254,
+    "comma_count": 2,
+    "contains": 67,
+    "contains_any": 145,
+    "contains_count": 1,
+    "executes": 7,
+    "line_count": 1,
+    "line_count_min": 1,
+    "not_contains": 2,
+    "regex": 1,
+    "word_count_max": 2
+  },
+  "graders_total": 731,
+  "tasks_with_multiple_graders": 255,
+  "leakage_audit": {
+    "sources": [
+      "data/processed/v3/v3_train.jsonl",
+      "data/processed/v3/v3_val.jsonl",
+      "data/processed/v3/pretrain_sft_clean.txt",
+      "data/processed/v3/pretrain_rebuild.txt",
+      "data/processed/p2b/p2b_train.txt",
+      "data/processed/p2b/p2b_corpus.txt"
+    ],
+    "method": "exact normalised substring + 5-gram/8-gram shingle containment",
+    "exact_leaks_found": 3,
+    "near_duplicates_found": 9,
+    "resolved": "all 12 prompts rewritten; re-audit clean"
+  },
+  "execution_graders": {
+    "timeout_seconds": 10,
+    "sandbox": "temp dir, stripped env, no stdin"
+  }
+}

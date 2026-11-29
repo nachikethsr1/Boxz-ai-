@@ -1,0 +1,174 @@
+{
+  "three": {
+    "version": "0.187.0",
+    "published": "2026-10-30T08:09:24.504Z"
+  },
+  "gsap": {
+    "version": "3.15.1",
+    "published": "2026-11-04T01:06:00.570Z"
+  },
+  "tween.js": {
+    "version": "16.6.0",
+    "published": "2017-01-26T17:34:17.724Z"
+  },
+  "@tweenjs/tween.js": {
+    "version": "25.0.0",
+    "published": "2024-07-26T04:45:13.606Z"
+  },
+  "matter-js": {
+    "version": "0.20.0",
+    "published": "2024-06-23T22:26:35.362Z"
+  },
+  "pixi.js": {
+    "version": "8.23.0",
+    "published": "2026-11-11T13:26:56.801Z"
+  },
+  "phaser": {
+    "version": "4.2.1",
+    "published": "2026-07-09T14:35:35.104Z"
+  },
+  "kaboom": {
+    "version": "3000.1.17",
+    "published": "2023-11-13T06:43:05.444Z"
+  },
+  "melonjs": {
+    "version": "20.18.0",
+    "published": "2026-11-26T14:29:49.128Z"
+  },
+  "box2d-wasm": {
+    "version": "7.0.0",
+    "published": "2021-11-28T22:23:00.801Z"
+  },
+  "ammo.js": {
+    "version": "0.0.10",
+    "published": "2016-04-17T17:23:41.085Z"
+  },
+  "lodash": {
+    "version": "4.18.1",
+    "published": "2026-04-01T21:01:20.458Z"
+  },
+  "underscore": {
+    "version": "1.13.8",
+    "published": "2026-02-19T11:42:14.942Z"
+  },
+  "ramda": {
+    "version": "0.32.0",
+    "published": "2025-10-10T16:29:39.432Z"
+  },
+  "date-fns": {
+    "version": "4.4.0",
+    "published": "2026-05-29T23:23:42.628Z"
+  },
+  "nanoid": {
+    "version": "6.0.2",
+    "published": "2026-10-05T21:23:00.134Z"
+  },
+  "uuid": {
+    "version": "14.0.3",
+    "published": "2026-10-10T00:30:19.423Z"
+  },
+  "qs": {
+    "version": "6.17.1",
+    "published": "2026-10-28T23:41:47.540Z"
+  },
+  "axios": {
+    "version": "1.21.1",
+    "published": "2026-11-09T16:17:55.565Z"
+  },
+  "chalk": {
+    "version": "6.0.1",
+    "published": "2026-09-27T03:40:44.397Z"
+  },
+  "debug": {
+    "version": "4.4.3",
+    "published": "2025-09-13T17:25:19.732Z"
+  },
+  "ms": {
+    "version": "2.1.3",
+    "published": "2020-12-08T13:54:35.223Z"
+  },
+  "semver": {
+    "version": "7.8.6",
+    "published": "2026-11-02T17:05:43.359Z"
+  },
+  "validator": {
+    "version": "13.15.35",
+    "published": "2026-04-02T19:45:30.677Z"
+  },
+  "slugify": {
+    "version": "1.6.9",
+    "published": "2026-04-01T22:52:04.083Z"
+  },
+  "eventemitter3": {
+    "version": "5.0.4",
+    "published": "2026-01-19T15:08:56.257Z"
+  },
+  "mitt": {
+    "version": "3.0.1",
+    "published": "2023-07-04T17:31:47.638Z"
+  },
+  "nanostores": {
+    "version": "1.5.5",
+    "published": "2026-10-06T13:03:07.271Z"
+  },
+  "zustand-lite": {
+    "version": "2.0.0",
+    "published": "2026-07-20T14:06:54.219Z"
+  },
+  "tiny-invariant": {
+    "version": "1.3.3",
+    "published": "2024-02-23T21:50:05.584Z"
+  },
+  "dompurify": {
+    "version": "3.5.0",
+    "published": "2026-11-22T14:32:04.961Z"
+  },
+  "hyperscript": {
+    "version": "2.0.2",
+    "published": "2016-08-25T12:10:41.020Z"
+  },
+  "htm": {
+    "version": "3.1.1",
+    "published": "2022-04-26T16:23:10.427Z"
+  },
+  "lit-html": {
+    "version": "3.3.3",
+    "published": "2026-05-14T03:55:59.172Z"
+  },
+  "preact": {
+    "version": "11.2.0",
+    "published": "2026-11-06T08:21:05.975Z"
+  },
+  "solid-js": {
+    "version": "2.0.4",
+    "published": "2026-11-25T00:53:35.909Z"
+  },
+  "normalize.css": {
+    "version": "8.0.1",
+    "published": "2018-11-09T22:48:56.639Z"
+  },
+  "animate.css": {
+    "version": "4.1.1",
+    "published": "2020-09-07T11:26:10.360Z"
+  },
+  "bulma": {
+    "version": "1.0.4",
+    "published": "2025-04-19T14:01:05.512Z"
+  },
+  "tailwindcss": {
+    "version": "4.3.5",
+    "published": "2026-11-06T15:16:02.164Z"
+  },
+  "postcss": {
+    "version": "8.5.34",
+    "published": "2026-11-27T09:27:17.761Z"
+  },
+  "howler": {
+    "version": "2.2.4",
+    "published": "2023-09-19T14:59:40.091Z"
+  },
+  "tone": {
+    "version": "15.1.22",
+    "published": "2025-04-27T15:20:00.673Z"
+  }
+}

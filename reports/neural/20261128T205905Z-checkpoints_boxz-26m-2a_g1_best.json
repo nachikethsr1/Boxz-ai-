@@ -1,0 +1,90 @@
+{
+  "checkpoint": "checkpoints/boxz-26m-2a/g1/best",
+  "mode": "neural-only (templates, maths engine and tools disabled)",
+  "probes": {
+    "n": 9,
+    "passed": 0,
+    "accuracy": 0.0,
+    "results": [
+      {
+        "id": "math_add",
+        "prompt": "What is 47 + 68?",
+        "output": "* 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,\n ': 0,\n ': 0,\n ': 0,\n ': 0,\n ':\n ': 0,\n ': 0,\n ': 0,\n ': 0,\n ': 0,\n ': 0,\n '",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 1.24
+      },
+      {
+        "id": "math_mul",
+        "prompt": "What is 23 * 14?",
+        "output": "(10 * ( 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 1.05
+      },
+      {
+        "id": "math_div",
+        "prompt": "What is 144 / 12?",
+        "output": "(0 * (0 * (0 * (0 * (0 * (0 * 0, 0, 0, 0, 0, 0, 0x1 * (0 * (0, 0, 0,\n x1,\n x1,\n x * 1,\n x * (0 * (0,\n x1,\n x1,\n x1,\n x1,\n x1,\n x1,\n x1,\n x1,\n x * (0,\n x",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.94
+      },
+      {
+        "id": "fact_css",
+        "prompt": "What is CSS?",
+        "output": "(r not not not not not not not not not not not not not not not a new Pock\n *\n *\n *\n *\n *\n *\n *\n *\n *\n * @param {number} [1 - The `0}\n * @param {* @param {number}\n * @param {number}\n * @param {* @param {number} [0 - The TileX - The Game Object.\n * @return",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.9
+      },
+      {
+        "id": "fact_html",
+        "prompt": "What does HTML stand for?",
+        "output": "(0 * 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.86
+      },
+      {
+        "id": "fact_capital",
+        "prompt": "What is the capital of France?",
+        "output": "(r float * (py * (preint * (py * (py * (py * (v[1 * (v[0 * (x * (x * (0 * (x * (v[0 * (x * (x * (0 * (0 * (0] * (1 * (1] * (1 * (0 * (0 * (1 * (0 * 0] * (0 * (0 * 0] * (0 * (0 * 0 * (1[0 * 0] *",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.87
+      },
+      {
+        "id": "logic_odd",
+        "prompt": "Which number is odd: 4, 7, 10?",
+        "output": ": 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.97
+      },
+      {
+        "id": "code_loop",
+        "prompt": "Write a JavaScript for loop that counts to 10.",
+        "output": "(0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 1.05
+      },
+      {
+        "id": "code_py_func",
+        "prompt": "Write a Python function that adds two numbers.",
+        "output": "var var var var var if (!tile = (tile = (tile = 0;\n var b = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;\n var = 0;",
+        "correct": false,
+        "tokens": 120,
+        "seconds": 0.98
+      }
+    ]
+  },
+  "heldout": {
+    "rows": 40,
+    "tokens": 1913,
+    "next_token_accuracy": 0.057,
+    "perplexity": 17.55
+  },
+  "written_at": "20261128T205905Z"
+}

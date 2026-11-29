@@ -1,0 +1,147 @@
+{
+  "version": "phase3b-mix-v1",
+  "generated_for": "Phase 3B design (not implemented)",
+  "measured_sources": {
+    "corpus_b_p2b_train": {
+      "chars": 3324559,
+      "documents": 4218,
+      "by_kind_chars": {
+        "css": 110054,
+        "text": 74478,
+        "html": 392361,
+        "python": 1421102,
+        "instruction": 874919,
+        "javascript": 451645
+      },
+      "by_kind_docs": {
+        "css": 18,
+        "text": 52,
+        "html": 50,
+        "python": 321,
+        "instruction": 3719,
+        "javascript": 58
+      },
+      "natural_share": {
+        "css": 0.0331,
+        "text": 0.0224,
+        "html": 0.118,
+        "python": 0.4275,
+        "instruction": 0.2632,
+        "javascript": 0.1359
+      }
+    },
+    "sft_replay_v3_train": {
+      "chars": 1349360,
+      "tokens": 210016
+    },
+    "corpus_a_npm": {
+      "chars": 33236656,
+      "note": "96.8% of Corpus A; used as syntax filler only"
+    }
+  },
+  "mix_candidates": {
+    "M1_conservative": {
+      "requested": {
+        "sft_replay": 0.2,
+        "p2b_instruction": 0.1,
+        "python": 0.18,
+        "javascript": 0.12,
+        "html": 0.09,
+        "css": 0.04,
+        "text": 0.07,
+        "npm": 0.2
+      },
+      "requested_sum": 1.0,
+      "instruction_bearing_share": 0.3,
+      "meets_floor_0_20": true
+    },
+    "M2_balanced": {
+      "requested": {
+        "sft_replay": 0.15,
+        "p2b_instruction": 0.12,
+        "python": 0.2,
+        "javascript": 0.12,
+        "html": 0.09,
+        "css": 0.04,
+        "text": 0.08,
+        "npm": 0.2
+      },
+      "requested_sum": 1.0,
+      "instruction_bearing_share": 0.27,
+      "meets_floor_0_20": true
+    },
+    "M3_instruction_heavy": {
+      "requested": {
+        "sft_replay": 0.3,
+        "p2b_instruction": 0.12,
+        "python": 0.14,
+        "javascript": 0.09,
+        "html": 0.06,
+        "css": 0.03,
+        "text": 0.06,
+        "npm": 0.2
+      },
+      "requested_sum": 1.0,
+      "instruction_bearing_share": 0.42,
+      "meets_floor_0_20": true
+    }
+  },
+  "assertions": [
+    "realised token share per component within 0.01 of requested",
+    "instruction-bearing share >= 0.20",
+    "no component drawn from a contiguous block shorter than 1 document"
+  ],
+  "feasibility_at_12_3M_tokens": {
+    "M1_conservative": {
+      "tokens_needed": {
+        "sft_replay": 2457600,
+        "p2b_instruction": 1228800,
+        "python": 2211840,
+        "javascript": 1474560,
+        "html": 1105920,
+        "css": 491520,
+        "text": 860160,
+        "npm": 2457600
+      },
+      "sft_replay_epochs": 11.7,
+      "corpus_b_epochs": 8.87,
+      "npm_share_of_available": 0.2958,
+      "sft_overfit_risk": "HIGH"
+    },
+    "M2_balanced": {
+      "tokens_needed": {
+        "sft_replay": 1843200,
+        "p2b_instruction": 1474560,
+        "python": 2457600,
+        "javascript": 1474560,
+        "html": 1105920,
+        "css": 491520,
+        "text": 983040,
+        "npm": 2457600
+      },
+      "sft_replay_epochs": 8.78,
+      "corpus_b_epochs": 9.61,
+      "npm_share_of_available": 0.2958,
+      "sft_overfit_risk": "HIGH"
+    },
+    "M3_instruction_heavy": {
+      "tokens_needed": {
+        "sft_replay": 3686400,
+        "p2b_instruction": 1474560,
+        "python": 1720320,
+        "javascript": 1105920,
+        "html": 737280,
+        "css": 368640,
+        "text": 737280,
+        "npm": 2457600
+      },
+      "sft_replay_epochs": 17.55,
+      "corpus_b_epochs": 7.39,
+      "npm_share_of_available": 0.2958,
+      "sft_overfit_risk": "HIGH"
+    }
+  },
+  "warnings": [
+    "none: all candidate mixes sum to 1.0"
+  ]
+}
