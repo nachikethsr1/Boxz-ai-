@@ -1,0 +1,33 @@
+{
+  "built_at": "2026-11-29",
+  "tokenizer": {
+    "path": "data/processed/v3/tokenizer.json",
+    "sha256": "b650def303cdfeef845fcf7cf32b2fb0896e90824a9706f9a54ebd40cc2dfe43",
+    "vocab": 4096,
+    "merges": 3832,
+    "reproducibility": "byte-identical across 3 separate processes, with and without PYTHONHASHSEED=0",
+    "training_text_chars": 848286
+  },
+  "sft": {
+    "train_rows": 4132,
+    "val_rows": 217,
+    "train_tokens": 210016,
+    "val_tokens": 11120,
+    "categories_train": {
+      "math": 860,
+      "coding": 2494,
+      "general": 778
+    },
+    "source": "maths.txt + coding.txt + Data.txt (all git-tracked)",
+    "reproducibility": "deterministic: hash-based split, no RNG"
+  },
+  "npm": {
+    "packages": 43,
+    "chunks": 9,
+    "chars": 33236656,
+    "original_chars": 33236654,
+    "difference": 2,
+    "versions_manifest": "reports/npm_versions_20261129.json",
+    "reproducibility": "NOT byte-reproducible; registry is live and unpinned"
+  }
+}

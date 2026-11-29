@@ -39,6 +39,11 @@ reports/*.json
 # immutable; index.jsonl accumulates one line per run.  Everything else under
 # reports/ stays transient.
 !reports/neural/
+# Provenance records are evidence, not transient output: package versions and
+# the recovery manifest are how a future run proves what it actually used.
+!reports/npm_versions_*.json
+!reports/RECOVERY_PREP_MANIFEST.json
+!reports/p2b/
 
 # OS / editor
 .DS_Store
@@ -49,3 +54,8 @@ out.txt
 
 # Generated bundles (not source)
 boxz-ready*.zip
+
+# Durable checkpoint backups: shards are committed so trained weights survive a
+# sandbox wipe (see boxz/training/backup.py).  The raw .npz stays ignored.
+!backups/
+backups/**/*.bin
