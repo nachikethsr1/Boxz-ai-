@@ -32,7 +32,7 @@ from ..engine.optim import AdamW, LRSchedule
 from ..engine.rng import make_rng, seed_everything
 from ..model.transformer import BoxzLM, build_model
 from ..tokenizer.bpe import BPETokenizer
-from .checkpoint import load_checkpoint, save_checkpoint
+from .checkpoint import compute_mixture_digest, load_checkpoint, save_checkpoint
 from .evaluate import evaluate_loss
 
 __all__ = ["Trainer", "TrainReport"]
@@ -93,6 +93,9 @@ class Trainer:
         # (evaluate_loss), because a held-out measurement must be unchanged by
         # how training batches are drawn.  Only *training* batches change.
         self.batch_sampler = batch_sampler
+        self._mixture_manifest: Optional[Dict[str, Any]] = None
+        if getattr(cfg, "mixture_manifest", None):
+            self._mixture_manifest = json.loads(Path(cfg.mixture_manifest).read_text(encoding="utf-8"))
         if self.batch_sampler is None and getattr(cfg, "mixture_manifest", None):
             from .mixture import MixtureSampler
             if verbose:
@@ -169,6 +172,23 @@ class Trainer:
     # ------------------------------------------------------------------
     def _resume(self, path: str) -> None:
         ckpt = load_checkpoint(path)
+        if self._mixture_manifest is not None:
+            current_sha = compute_mixture_digest(self._mixture_manifest)
+            if ckpt.mixture_sha256 is None:
+                raise ValueError(
+                    f"cannot resume mixture run from legacy checkpoint {path} "
+                    "without mixture_manifest.json"
+                )
+            if ckpt.mixture_sha256 != current_sha:
+                raise ValueError(
+                    f"mixture manifest mismatch on resume: "
+                    f"checkpoint={ckpt.mixture_sha256}, current={current_sha}"
+                )
+        elif ckpt.mixture_sha256 is not None:
+            raise ValueError(
+                f"checkpoint {path} was trained with mixture_sha256={ckpt.mixture_sha256}, "
+                "but current run has no mixture_manifest"
+            )
         self.model.load_state_dict(ckpt.model.state_dict())
         if ckpt.optimizer_state:
             try:
@@ -346,6 +366,7 @@ class Trainer:
                 "rng_state": self.rng.bit_generator.state,
             },
             optimizer_state=self.optimizer.state_dict(),
+            mixture_manifest=self._mixture_manifest,
         )
         return d
 
