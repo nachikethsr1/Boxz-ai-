@@ -197,7 +197,12 @@ class MixtureSampler:
             seq = self.stream[start:start + self.ctx]
             x[i] = seq
             y[i, :-1] = seq[1:]
-            y[i, -1] = seq[-1]
+            # The final target is the token *after* the window, matching
+            # TokenizedCorpus.batch (y = data[s+1 : s+1+ctx]).  Setting
+            # y[-1] = seq[-1] instead asked the model to predict a token it had
+            # just been given as input, i.e. a free correct answer at one
+            # position in every window.
+            y[i, -1] = self.stream[start + self.ctx]
         return x, y, [self.ctx] * batch_size, [int(s) for s in starts]
 
     def stratum_share(self, starts: Sequence[int]) -> Dict[str, float]:

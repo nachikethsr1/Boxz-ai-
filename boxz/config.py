@@ -159,6 +159,11 @@ class TrainConfig:
     device: str = "cpu"
     backend: str = "numpy"               # "numpy" | "rust" (falls back to numpy)
     resume: Optional[str] = None
+    #: Optional path to a mixture manifest (``build_mixture`` output).  When set,
+    #: training batches are drawn from the manifest's stratum-balanced packed
+    #: stream instead of by uniform slicing of one concatenated token array.
+    #: ``None`` keeps the historical behaviour exactly.
+    mixture_manifest: Optional[str] = None
     #: Warm-start: load *weights only* from this checkpoint and begin a new run
     #: (step 0, fresh AdamW moments, fresh LR schedule).  Use this to continue
     #: pretraining on new data.  ``resume`` is different -- it restores step,

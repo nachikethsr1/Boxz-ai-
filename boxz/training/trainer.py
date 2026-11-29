@@ -70,6 +70,7 @@ class Trainer:
         corpus: Optional[TokenizedCorpus] = None,
         tokenizer: Optional[BPETokenizer] = None,
         verbose: bool = True,
+        batch_sampler: Optional[object] = None,
     ) -> None:
         self.cfg = cfg
         self.verbose = verbose
@@ -86,6 +87,26 @@ class Trainer:
             _gc.collect()
         self.corpus = corpus
         self.tokenizer = tokenizer
+
+        # -- training-batch source -------------------------------------------
+        # Validation deliberately keeps using ``self.corpus.sequential_batches``
+        # (evaluate_loss), because a held-out measurement must be unchanged by
+        # how training batches are drawn.  Only *training* batches change.
+        self.batch_sampler = batch_sampler
+        if self.batch_sampler is None and getattr(cfg, "mixture_manifest", None):
+            from .mixture import MixtureSampler
+            if verbose:
+                print(f"[train] batches from mixture manifest {cfg.mixture_manifest}")
+            self.batch_sampler = MixtureSampler.from_manifest(
+                cfg.mixture_manifest, self.tokenizer,
+                context_length=cfg.model.context_length, seed=cfg.seed)
+            if verbose:
+                counts = {}
+                for name, ids in self.batch_sampler.docs:
+                    counts[name] = counts.get(name, 0) + len(ids)
+                total = sum(counts.values()) or 1
+                print(f"[train] packed stream {total:,} tokens across "
+                      f"{len(counts)} strata")
         if cfg.model.vocab_size != tokenizer.vocab_size:
             if verbose:
                 print(f"[train] adjusting model vocab_size {cfg.model.vocab_size} -> {tokenizer.vocab_size}")
@@ -171,6 +192,19 @@ class Trainer:
     # ------------------------------------------------------------------
     # one optimisation step
     # ------------------------------------------------------------------
+    def _train_batch(self) -> tuple:
+        """Draw one training batch from the sampler, or the plain corpus.
+
+        ``self.rng`` is passed to the corpus path so the historical stream is
+        bit-identical to before this change; the sampler owns its own seeded
+        generator, so a mixture run is reproducible from ``cfg.seed`` alone.
+        """
+        if self.batch_sampler is not None:
+            xs, ys, _lengths, _starts = self.batch_sampler.batch(self.cfg.batch_size)
+            return xs, ys
+        return self.corpus.batch(self.cfg.batch_size,
+                                 self.cfg.model.context_length, "train", self.rng)
+
     def train_step(self, xs: np.ndarray, ys: np.ndarray) -> float:
         lr = self.schedule.get(self.step)
         self.optimizer.lr = lr
@@ -212,8 +246,7 @@ class Trainer:
                 # on every single step.
                 loss = self._accumulated_step(None, None)
             else:
-                xs, ys = self.corpus.batch(cfg.batch_size, cfg.model.context_length,
-                                           "train", self.rng)
+                xs, ys = self._train_batch()
                 loss = self.train_step(xs, ys)
             if not math.isfinite(loss):
                 # Without this the loop would keep stepping on NaN weights for
@@ -284,7 +317,7 @@ class Trainer:
         self.model.zero_grad()
         losses = []
         for _ in range(n):
-            xb, yb = self.corpus.batch(self.cfg.batch_size, self.cfg.model.context_length, "train", self.rng)
+            xb, yb = self._train_batch()
             _, loss = self.model(xb, yb)
             scaled = loss * (1.0 / n)
             scaled.backward()
