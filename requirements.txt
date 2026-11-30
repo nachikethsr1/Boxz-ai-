@@ -3,6 +3,12 @@
 # autograd engine, optimiser and training loop are all implemented here.
 numpy>=1.24,<3
 
+# Optional: PyTorch engine (GPU training + higher throughput).
+# The NumPy engine works without it; every torch import is optional.
+# Install from https://pytorch.org for the CUDA build you need:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+# torch>=2.3
+
 # Development / testing
 pytest>=7.0
 

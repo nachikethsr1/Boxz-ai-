@@ -561,6 +561,40 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--index", default="reports/neural/index.jsonl")
     g.set_defaults(func=cmd_gate)
 
+    tr = sub.add_parser("torch", help="PyTorch engine: train, convert, benchmark")
+    tr_sub = tr.add_subparsers(dest="torch_command", required=True)
+
+    tt = tr_sub.add_parser("train", help="train with the PyTorch engine (resumable)")
+    tt.add_argument("--config", required=True)
+    tt.add_argument("--set", action="append", help="override e.g. model.n_layer=6")
+    tt.add_argument("--device", default=None, help="cpu | cuda (default: auto)")
+    tt.add_argument("--amp", default="auto", choices=["auto", "off", "bf16", "fp16"])
+    tt.add_argument("--checkpoint-dir", default="checkpoints/torch")
+    tt.add_argument("--resume", default="none",
+                    help="'latest' | 'none' | path to a checkpoint directory")
+    tt.add_argument("--until-step", type=int, default=None,
+                    help="stop at this step boundary (keeps the same LR schedule)")
+    tt.add_argument("--keep-last", type=int, default=3)
+    tt.add_argument("--compile", action="store_true", help="torch.compile (CUDA only)")
+    tt.add_argument("--quiet", action="store_true")
+    tt.add_argument("--report")
+    tt.set_defaults(func=cmd_torch_train)
+
+    tc = tr_sub.add_parser("convert", help="convert a NumPy checkpoint to PyTorch")
+    tc.add_argument("--checkpoint", required=True)
+    tc.add_argument("--out", default=None, help="write a PyTorch checkpoint here")
+    tc.add_argument("--device", default="cpu")
+    tc.set_defaults(func=cmd_torch_convert)
+
+    tb = tr_sub.add_parser("bench", help="benchmark NumPy vs PyTorch backends")
+    tb.add_argument("--config", required=True)
+    tb.add_argument("--set", action="append")
+    tb.add_argument("--batch-size", type=int, default=8)
+    tb.add_argument("--steps", type=int, default=5)
+    tb.add_argument("--no-numpy", action="store_true", help="skip the NumPy baseline")
+    tb.add_argument("--out")
+    tb.set_defaults(func=cmd_torch_bench)
+
     b = sub.add_parser("benchmark", help="run micro-benchmarks")
     b.add_argument("--config", default=None)
     b.add_argument("--json", default="benchmarks/latest.json")
@@ -629,6 +663,72 @@ def cmd_mixture_verify(args: argparse.Namespace) -> int:
 
     print(f"[mixture verify] OK: {manifest_path} ({len(sources)} sources verified)")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# PyTorch engine commands
+# ---------------------------------------------------------------------------
+def cmd_torch_train(args: argparse.Namespace) -> int:
+    """Train with the PyTorch engine (GPU when present) and resumable checkpoints."""
+    from boxz.torch_engine.trainer import TorchTrainer
+
+    cfg = _load_train_config(args)
+    resume = args.resume if args.resume != "none" else None
+    trainer = TorchTrainer(
+        cfg,
+        device=args.device or None,
+        checkpoint_dir=args.checkpoint_dir,
+        keep_last=args.keep_last,
+        resume=resume,
+        amp=args.amp,
+        compile_model=args.compile,
+        verbose=not args.quiet,
+    )
+    report = trainer.fit(until_step=args.until_step)
+    _print(report)
+    if args.report:
+        Path(args.report).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return 0
+
+
+def cmd_torch_convert(args: argparse.Namespace) -> int:
+    """Convert a NumPy checkpoint to PyTorch, verifying equivalence."""
+    from boxz.torch_engine.convert import convert_checkpoint
+
+    model, rep = convert_checkpoint(args.checkpoint, device=args.device or "cpu")
+    print(f"[convert] {args.checkpoint} -> torch, {rep.parameters:,} parameters", flush=True)
+    print(f"[convert] {rep.identical}/{len(rep.mapped)} tensors bitwise identical", flush=True)
+    _print(rep.to_dict())
+    if args.out:
+        from boxz.torch_engine.convert import save_torch_checkpoint
+        save_torch_checkpoint(model, args.out)
+        print(f"[convert] wrote {args.out}")
+    return 0
+
+
+def cmd_torch_bench(args: argparse.Namespace) -> int:
+    """Measure NumPy vs PyTorch backends on identical work."""
+    from boxz.torch_engine.bench import benchmark_backends
+
+    cfg = _load_train_config(args)
+    result = benchmark_backends(cfg.model, batch_size=args.batch_size,
+                                steps=args.steps, include_numpy=not args.no_numpy)
+    _print(result)
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(f"[bench] wrote {args.out}")
+    return 0
+
+
+def _load_train_config(args: argparse.Namespace):
+    """Load a TrainConfig, applying --set overrides exactly like ``train`` does."""
+    from boxz.config import TrainConfig
+
+    raw = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    cfg = TrainConfig.from_dict(raw)
+    for item in getattr(args, "set", []) or []:
+        _apply_override(cfg, item)
+    return cfg
 
 
 def main(argv=None) -> int:

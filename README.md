@@ -30,6 +30,10 @@ a working model, a real training pipeline, and the instrumentation to prove both
 | Chat engine + web UI over the real model | ✅ | `tests/test_app.py` |
 | Licensing-audited code corpus fetcher | ✅ | `boxz/data/code_corpus.py` |
 | Optional Rust kernels with NumPy fallback | 🟡 written, not compiled here | `rust/boxz_rust/` |
+| PyTorch engine (identical weights, GPU-ready, resumable) | ✅ CPU verified; GPU unmeasured | `boxz/torch_engine/` |
+| NumPy ⇄ PyTorch checkpoint conversion | ✅ 76/76 tensors bitwise identical | `boxz torch convert` |
+| Resumable training across sessions | ✅ bitwise-identical to an uninterrupted run | `tests/test_torch_engine.py` |
+| Kaggle GPU training notebook | ✅ | `kaggle/boxz_train.ipynb` |
 
 ## Measured results
 
@@ -176,6 +180,31 @@ python -m boxz sft --checkpoint checkpoints/live-10m/best \
 python -m boxz.app.server --checkpoint checkpoints/live-sft/best --model-only
 ```
 
+## Two engines
+
+Boxz now ships **two interchangeable engines over the same weights**:
+
+* **NumPy** (`boxz/engine/`) — the original, dependency-free reference.
+* **PyTorch** (`boxz/torch_engine/`) — same parameter names and shapes, adds
+  CUDA, mixed precision and a fully resumable training loop.
+
+```bash
+python -m boxz torch convert --checkpoint checkpoints/live-sft/best  # 76/76 identical
+python -m boxz torch bench --config configs/boxz-1m.json             # measured, not estimated
+python -m boxz torch train --config configs/boxz-live-8m.json --resume latest
+```
+
+Measured on a 2-core CPU box: PyTorch is **1.47×** the NumPy throughput. GPU
+paths exist and engage automatically but have **not been measured here** — no GPU
+was present. [docs/PYTORCH_MIGRATION.md](docs/PYTORCH_MIGRATION.md) says exactly
+which claims are measured and which are not.
+
+That document also records a **serious bug found while porting**: Boxz's
+`masked_softmax` masked with a finite `-30` before taking the row max, so once
+attention scores grew large a trained model **attended only to future tokens**,
+silently breaking causality. Fixed, with regression tests that fail against the
+old code.
+
 ## Documentation
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the engine and model work
@@ -184,6 +213,7 @@ python -m boxz.app.server --checkpoint checkpoints/live-sft/best --model-only
 * [docs/DATASETS.md](docs/DATASETS.md) — licences and processing
 * [docs/ROADMAP.md](docs/ROADMAP.md) — the eight phases and current status
 * [docs/LIVE_RUN.md](docs/LIVE_RUN.md) — one measured 8.1 M-parameter run, end to end
+* [docs/PYTORCH_MIGRATION.md](docs/PYTORCH_MIGRATION.md) — PyTorch engine, measured benchmarks, bug report
 
 ## License
 

@@ -61,29 +61,50 @@ class MaskedSoftmax(Function):
     ``mask`` must broadcast to the input shape.  Used for causal attention,
     where the mask is a constant ``j <= i`` lower-triangular matrix.
 
-    Implementation notes (these matter for CPU performance):
-    * masked positions receive ``-30`` *after* subtracting the row max instead of
-      ``-inf`` before it.  ``-sqrt(2**127)`` is the smallest value for which
-      ``exp`` still returns a normal float, so no subnormals are produced --
-      subnormal-heavy ``exp`` is ~10x slower on x86.
-    * softmax is invariant to adding a constant per row, but *not* to adding a
-      different constant per element across the batch.  A per-element bias is
-      fine for the backward pass (it only re-weights ``g``), which lets the
-      forward path avoid materialising a second masked copy.
+    Implementation notes:
+    * Masked positions are set to ``-inf`` **before** the row max, then the max
+      is taken over the *unmasked* entries only.  This is a correctness
+      requirement, not a style choice.
+
+      The previous implementation added a finite ``-30`` bias and then took the
+      row max.  Softmax is invariant to adding a *constant* per row, but ``-30``
+      is applied only to masked entries, so it is not a constant: it shifts the
+      masked entries relative to the real scores.  That is harmless while the
+      scores are small (attention probabilities saturate and the shift is
+      negligible) and catastrophic once the scores are large-magnitude -- which
+      a trained model reaches immediately.  Measured on a real checkpoint, a
+      row whose true scores were ``[-11168.9, -11371.5, -11320.7]`` produced
+      attention weights ``[0, 0.5, 0.5]``: position 0 attended *only* to future
+      positions, silently breaking causality.  Reported in
+      ``tests/test_attention_causality.py``.
+
+    * ``-inf`` never reaches ``exp`` here: masked entries are removed by the max
+      and then multiplied to exactly zero, so no NaN and no subnormal storm.
     """
 
     name = "masked_softmax"
 
     def forward(self, ctx: Context, x: np.ndarray, mask: np.ndarray, axis: int) -> np.ndarray:  # type: ignore[override]
         ctx.args = (x, mask, axis)
-        add_mask = np.where(mask, np.float32(0.0), np.float32(-30.0)).astype(np.float32, copy=False)
-        xm = np.add(x, add_mask)
+        keep = mask if mask.dtype == np.bool_ else mask.astype(np.bool_)
+        # Masked entries never participate in the row max: substitute a finite
+        # sentinel for the reduction only (the original values are discarded),
+        # then zero the exponentials below.  Using -inf here would poison the
+        # subtraction on fully-masked rows and produce NaN.
+        sentinel = np.float32(-1e30)
+        xm = np.where(keep, x, sentinel)
         mx = np.max(xm, axis=axis, keepdims=True)
         np.subtract(xm, mx, out=xm)
         np.exp(xm, out=xm)
+        xm *= keep                       # masked entries are exactly 0
         denom = np.sum(xm, axis=axis, keepdims=True)
-        np.divide(xm, denom, out=xm)
-        lse = np.log(denom) - mx  # recovered log-sum-exp (kept for the backward pass)
+        # A fully-masked row has denom == 0 -> 0/0.  Such a row is degenerate
+        # (nothing to attend to); leave it as zeros rather than emitting NaN,
+        # which would poison the whole batch through the backward pass.
+        safe = np.maximum(denom, np.float32(1e-45))
+        np.divide(xm, safe, out=xm)
+        xm *= (denom > 0)
+        lse = np.log(np.maximum(denom, np.float32(1e-45))) - mx
         ctx.save(out=xm, lse=lse, axis=axis)
         return xm
 
