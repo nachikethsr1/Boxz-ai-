@@ -103,3 +103,67 @@ def test_attention_cannot_see_the_future_at_realistic_magnitude():
         np.testing.assert_allclose(base[0, :pos], changed[0, :pos],
                                    rtol=0, atol=1e-3,
                                    err_msg=f"position {pos} leaked into the past")
+
+
+# ---------------------------------------------------------------------------
+# The PyTorch implementation must not repeat the NumPy bug.
+# ---------------------------------------------------------------------------
+torch = pytest.importorskip("torch")
+
+
+def test_torch_sdpa_is_causal_exactly():
+    """``is_causal=True`` must equal an explicit lower-triangular mask."""
+    import torch.nn.functional as F
+
+    torch.manual_seed(0)
+    B, H, T, D = 2, 3, 7, 8
+    q, k, v = (torch.randn(B, H, T, D) for _ in range(3))
+    fused = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+    scores = (q @ k.transpose(-1, -2)) / (D ** 0.5)
+    keep = torch.tril(torch.ones(T, T, dtype=torch.bool))
+    weights = torch.softmax(scores.masked_fill(~keep, float("-inf")), -1)
+    reference = weights @ v
+
+    assert torch.allclose(fused, reference, atol=1e-6)
+
+
+def test_torch_attention_cannot_see_the_future():
+    """Behavioural: perturbing token t must not move outputs at positions < t."""
+    import torch.nn.functional as F
+
+    torch.manual_seed(1)
+    B, H, T, D = 1, 2, 8, 8
+    q, k, v = (torch.randn(B, H, T, D) for _ in range(3))
+    base = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+    for pos in (3, 6, T - 1):
+        v2 = v.clone()
+        v2[:, :, pos] += 50.0
+        changed = F.scaled_dot_product_attention(q, k, v2, is_causal=True)
+        assert torch.equal(base[:, :, :pos], changed[:, :, :pos]), \
+            f"position {pos} leaked into the past"
+
+
+def test_torch_block_is_causal_at_large_activation_scale():
+    """The trained-model regime: large activations must not break causality."""
+    from boxz.config import ModelConfig
+    from boxz.torch_engine.model import build_torch_model
+
+    cfg = ModelConfig.from_dict({
+        "vocab_size": 512, "n_layer": 2, "n_head": 2, "d_model": 32, "d_ff": 64,
+        "context_length": 16, "dropout": 0.0, "norm": "layernorm",
+        "activation": "gelu", "tied_embeddings": True,
+        "pos_embeddings": "learned"})
+    model = build_torch_model(cfg, seed=0).eval()
+    with torch.no_grad():
+        for blk in model.blocks:
+            blk.attn.qkv_proj.weight.mul_(400.0)
+
+        tokens = torch.randint(0, cfg.vocab_size, (1, 10))
+        base, _ = model(tokens)
+        for pos in (5, 9):
+            t2 = tokens.clone()
+            t2[0, pos] = (t2[0, pos] + 13) % cfg.vocab_size
+            changed, _ = model(t2)
+            assert torch.allclose(base[0, :pos], changed[0, :pos], atol=1e-3), \
+                f"position {pos} leaked into the past"

@@ -33,7 +33,9 @@ a working model, a real training pipeline, and the instrumentation to prove both
 | PyTorch engine (identical weights, GPU-ready, resumable) | ✅ CPU verified; GPU unmeasured | `boxz/torch_engine/` |
 | NumPy ⇄ PyTorch checkpoint conversion | ✅ 76/76 tensors bitwise identical | `boxz torch convert` |
 | Resumable training across sessions | ✅ bitwise-identical to an uninterrupted run | `tests/test_torch_engine.py` |
-| Kaggle GPU training notebook | ✅ | `kaggle/boxz_train.ipynb` |
+| Kaggle GPU training notebook | ✅ 28 cells, gated | `kaggle/boxz_train.ipynb` |
+| CUDA verification + GPU benchmark harness | ✅ built & tested; **GPU unmeasured** | `boxz torch verify / gpu-bench` |
+| Per-phase step profiling | ✅ data 0.0 %, fwd+bwd 92.7 % | `boxz torch profile` |
 
 ## Measured results
 
@@ -192,7 +194,14 @@ Boxz now ships **two interchangeable engines over the same weights**:
 python -m boxz torch convert --checkpoint checkpoints/live-sft/best  # 76/76 identical
 python -m boxz torch bench --config configs/boxz-1m.json             # measured, not estimated
 python -m boxz torch train --config configs/boxz-live-8m.json --resume latest
+
+python -m boxz torch verify                  # proves GPU work really runs on GPU
+python -m boxz torch profile --config configs/boxz-1m.json   # where does the time go?
+python -m boxz torch gpu-bench --config configs/boxz-live-8m.json --steps 100
 ```
+
+`verify` and `gpu-bench` **exit 4 and report nothing measured** when no GPU is
+visible, rather than printing a zero that could be mistaken for a result.
 
 Measured on a 2-core CPU box: PyTorch is **1.47×** the NumPy throughput. GPU
 paths exist and engage automatically but have **not been measured here** — no GPU
@@ -214,6 +223,7 @@ old code.
 * [docs/ROADMAP.md](docs/ROADMAP.md) — the eight phases and current status
 * [docs/LIVE_RUN.md](docs/LIVE_RUN.md) — one measured 8.1 M-parameter run, end to end
 * [docs/PYTORCH_MIGRATION.md](docs/PYTORCH_MIGRATION.md) — PyTorch engine, measured benchmarks, bug report
+* [docs/GPU_PHASE.md](docs/GPU_PHASE.md) — GPU harness, causal-mask proof, bottleneck profiling
 
 ## License
 

@@ -569,7 +569,9 @@ def build_parser() -> argparse.ArgumentParser:
     tt.add_argument("--set", action="append", help="override e.g. model.n_layer=6")
     tt.add_argument("--device", default=None, help="cpu | cuda (default: auto)")
     tt.add_argument("--amp", default="auto", choices=["auto", "off", "bf16", "fp16"])
-    tt.add_argument("--checkpoint-dir", default="checkpoints/torch")
+    tt.add_argument("--checkpoint-dir", default="checkpoints/torch-gpu",
+                    help="GPU runs write here, never into the NumPy "
+                         "checkpoint tree")
     tt.add_argument("--resume", default="none",
                     help="'latest' | 'none' | path to a checkpoint directory")
     tt.add_argument("--until-step", type=int, default=None,
@@ -585,6 +587,31 @@ def build_parser() -> argparse.ArgumentParser:
     tc.add_argument("--out", default=None, help="write a PyTorch checkpoint here")
     tc.add_argument("--device", default="cpu")
     tc.set_defaults(func=cmd_torch_convert)
+
+    tv = tr_sub.add_parser("verify", help="verify CUDA availability and GPU execution")
+    tv.add_argument("--out")
+    tv.set_defaults(func=cmd_torch_verify)
+
+    tg = tr_sub.add_parser("gpu-bench",
+                           help="benchmark FP32 vs BF16 vs FP16 (+ torch.compile)")
+    tg.add_argument("--config", required=True)
+    tg.add_argument("--set", action="append")
+    tg.add_argument("--batch-size", type=int, default=8)
+    tg.add_argument("--steps", type=int, default=100)
+    tg.add_argument("--grad-accum", type=int, default=1)
+    tg.add_argument("--no-compile", action="store_true")
+    tg.add_argument("--out")
+    tg.set_defaults(func=cmd_torch_gpu_bench)
+
+    tp = tr_sub.add_parser("profile", help="profile one training step")
+    tp.add_argument("--config", required=True)
+    tp.add_argument("--set", action="append")
+    tp.add_argument("--batch-size", type=int, default=8)
+    tp.add_argument("--steps", type=int, default=30)
+    tp.add_argument("--precision", default="fp32", choices=["fp32", "bf16", "fp16"])
+    tp.add_argument("--device", default=None)
+    tp.add_argument("--out")
+    tp.set_defaults(func=cmd_torch_profile)
 
     tb = tr_sub.add_parser("bench", help="benchmark NumPy vs PyTorch backends")
     tb.add_argument("--config", required=True)
@@ -717,6 +744,64 @@ def cmd_torch_bench(args: argparse.Namespace) -> int:
     if args.out:
         Path(args.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(f"[bench] wrote {args.out}")
+    return 0
+
+
+def cmd_torch_verify(args: argparse.Namespace) -> int:
+    """Verify CUDA availability and that computation really runs on the GPU."""
+    from boxz.torch_engine.gpu import run_gpu_execution_check, verify_cuda
+
+    print("[verify] CUDA support", flush=True)
+    info = verify_cuda()
+    _print(info)
+    if not info["cuda_available"]:
+        print("[verify] RESULT: no GPU work is possible on this machine. "
+              "Nothing was measured.", file=sys.stderr)
+        return 4
+
+    print("[verify] device execution check", flush=True)
+    result = run_gpu_execution_check()
+    _print({k: v for k, v in result.items() if k != "verify"})
+    if not result["executed_on_gpu"]:
+        print(f"[verify] FAILED: {result['reason']}", file=sys.stderr)
+        return 5
+    print("[verify] OK: forward, backward and the optimizer step all ran on CUDA")
+    if args.out:
+        Path(args.out).write_text(json.dumps(
+            {"cuda": info, "execution": {k: v for k, v in result.items() if k != "verify"}},
+            indent=2, default=str), encoding="utf-8")
+    return 0
+
+
+def cmd_torch_gpu_bench(args: argparse.Namespace) -> int:
+    """Benchmark FP32 vs BF16 vs FP16 and optionally torch.compile on the GPU."""
+    from boxz.torch_engine.gpu import bench_gpu_configs
+
+    cfg = _load_train_config(args)
+    result = bench_gpu_configs(cfg.model, batch_size=args.batch_size,
+                               steps=args.steps,
+                               include_compile=not args.no_compile,
+                               grad_accum=args.grad_accum)
+    _print(result)
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=2, default=str),
+                                  encoding="utf-8")
+        print(f"[gpu-bench] wrote {args.out}")
+    return 0 if any(r.get("available") for r in result["results"]) else 4
+
+
+def cmd_torch_profile(args: argparse.Namespace) -> int:
+    """Profile one training step: data / forward / backward / optim."""
+    from boxz.torch_engine.profile_step import profile_training_step
+
+    cfg = _load_train_config(args)
+    result = profile_training_step(cfg.model, batch_size=args.batch_size,
+                                   steps=args.steps, device=args.device or None,
+                                   precision=args.precision)
+    _print(result)
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(f"[profile] wrote {args.out}")
     return 0
 
 
