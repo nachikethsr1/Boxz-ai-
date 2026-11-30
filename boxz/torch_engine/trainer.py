@@ -486,7 +486,17 @@ class TorchTrainer:
                 self._log(f"[torch] time limit {cfg.max_minutes} min reached at step "
                           f"{self.state.step}; saving and stopping cleanly")
                 stopped_early = True
+                self.save()          # numbered generation, not just 'final'
                 break
+
+        # Always leave a numbered generation behind: on Kaggle the only thing a
+        # later session reliably finds is /kaggle/working, and a plain 'final'
+        # directory is easy to lose when a notebook is re-run.  A step_* name
+        # also means --until-step stoppages are resumable, not just 'final'.
+        if start_step + 1 <= self.state.step and stopped_early is False:
+            existing = self.ckpt_root / f"step_{self.state.step:06d}"
+            if not existing.exists():
+                self.save()
 
         final = self.save(final=True)
         elapsed = time.time() - t0

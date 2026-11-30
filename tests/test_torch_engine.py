@@ -284,3 +284,33 @@ def test_benchmark_reports_unavailable_backends_instead_of_estimating():
             assert row["tokens_per_second"] == 0.0
             assert row["notes"], "an unavailable backend must say why"
     assert "honesty_note" in result
+
+
+def test_until_step_leaves_a_numbered_checkpoint(tmp_path):
+    """A mid-schedule stop must leave a resumable ``step_*`` generation.
+
+    On Kaggle only ``/kaggle/working`` survives. If an interrupted session left
+    only ``final``, a re-run of the notebook could overwrite the only recovery
+    point; a numbered generation makes the next session unambiguous.
+    """
+    cfg = _tiny_cfg(tmp_path, steps=6)
+    trainer = TorchTrainer(cfg, checkpoint_dir=str(tmp_path / "ck"), verbose=False)
+    trainer.fit(until_step=3)
+    assert (tmp_path / "ck" / "step_000003").exists()
+    assert (tmp_path / "ck" / "trainer.pt" if False else tmp_path / "ck" / "final").exists()
+
+
+def test_cross_session_resume_continues_step_and_tokens(tmp_path):
+    """Simulates the Kaggle handoff: session 1 stops, session 2 continues."""
+    cfg = _tiny_cfg(tmp_path, steps=6)
+    a = TorchTrainer(cfg, checkpoint_dir=str(tmp_path / "ck"), verbose=False)
+    a.fit(until_step=3)
+    step_a, tokens_a = a.state.step, a.state.tokens_seen
+
+    b = TorchTrainer(cfg, checkpoint_dir=str(tmp_path / "ck"),
+                     resume="latest", verbose=False)
+    assert b.state.step == step_a, "session 2 must continue, not restart"
+    assert b.state.tokens_seen == tokens_a
+    b.fit()
+    assert b.state.step == 6
+    assert b.state.tokens_seen > tokens_a

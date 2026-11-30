@@ -141,3 +141,43 @@ The notebook enforces the gating explicitly:
 
 Until those run, the only throughput claim this repository makes is the measured
 CPU one: **PyTorch 3,900 tok/s vs NumPy 2,653 tok/s (1.47×)** on a 2-core box.
+
+
+---
+
+## 9. Kaggle readiness checklist (verified before hand-off)
+
+Audited on the branch, not assumed.
+
+| # | Check | Status |
+|---|---|---|
+| 1 | notebook committed to the same branch as the latest code | ✅ blob `91d4e48` on `arena/4106a7ce-boxz-ai` |
+| 2 | every code cell is valid Python (no `!` magics) | ✅ 14/14 parse, 0 magics |
+| 3 | dependencies installed explicitly, not assumed | ✅ numpy + torch (verified, CUDA build installed only if missing) + pynvml |
+| 4 | one canonical checkpoint path | ✅ `/kaggle/working/checkpoints-gpu` in every cell |
+| 5 | checkpoint path is persistent output | ✅ under `/kaggle/working` |
+| 6 | CUDA gate aborts the run when no GPU | ✅ raises `SystemExit` on exit 4 |
+| 7 | recovery test runs **before** the long run | ✅ cell 21 vs cell 22 |
+| 8 | corpus bootstrap works on a bare checkout | ✅ `--fetch` reproduces 5,476,658 chars |
+
+### Two blockers found and fixed during this audit
+
+**Dependency installation was incomplete.** The original cell ran
+`pip install numpy` and then *assumed* a CUDA torch was present. It did not
+verify `torch.version.cuda`, so a CPU-only wheel would have been accepted
+silently. Now: torch presence **and** CUDA build are checked, a CUDA wheel is
+installed when missing, `nvidia-ml-py3` is installed for real utilisation
+numbers, and the cell prints a clear warning when no device is visible.
+
+**The corpus was not reproducible on Kaggle.** `data/raw/*` and
+`data/processed/*` are gitignored, so a session with only the repository
+attached has **no training data**. `tools/build_live_corpus.py` would then
+write a 30,306-character file (instructions only) and exit **0** — a 180×
+shortfall reported as success. Fixed: the builder now has `--fetch`, which runs
+the project's own licence-checked fetchers, and refuses (exit 2) below 1M
+characters with an actionable message. Verified to reproduce the full
+**5,476,658 characters** from a bare checkout.
+
+Also fixed: `--until-step` and the time limit now always leave a numbered
+`step_*` generation, so a mid-schedule stop on Kaggle is resumable even if
+`final` is later overwritten by a notebook re-run.
