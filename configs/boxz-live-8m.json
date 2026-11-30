@@ -1,0 +1,39 @@
+{
+  "run_name": "live-10m",
+  "model": {
+    "vocab_size": 2048,
+    "n_layer": 6,
+    "n_head": 8,
+    "d_model": 320,
+    "d_ff": 1280,
+    "context_length": 192,
+    "dropout": 0.0,
+    "norm": "layernorm",
+    "activation": "gelu",
+    "pos_embeddings": "learned",
+    "tied_embeddings": true
+  },
+  "data": {
+    "dataset": "data/processed/live_corpus.txt",
+    "vocab_size": 2048,
+    "val_fraction": 0.03,
+    "cache_dir": "data/processed",
+    "text_field": "text"
+  },
+  "batch_size": 16,
+  "grad_accum_steps": 1,
+  "max_steps": 2000,
+  "lr": 0.0012,
+  "min_lr": 0.0001,
+  "warmup_steps": 150,
+  "schedule": "cosine",
+  "weight_decay": 0.01,
+  "grad_clip": 1.0,
+  "eval_interval": 100,
+  "eval_batches": 8,
+  "log_interval": 25,
+  "checkpoint_interval": 250,
+  "checkpoint_dir": "checkpoints",
+  "seed": 1337,
+  "max_minutes": 150
+}

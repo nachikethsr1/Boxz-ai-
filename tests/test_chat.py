@@ -127,3 +127,35 @@ def test_reset_clears_history(engine):
     assert engine.history()
     engine.reset()
     assert engine.history() == []
+
+
+def test_model_only_mode_never_uses_a_deterministic_engine(engine):
+    """``model_only`` must route nothing: the weights answer every turn.
+
+    Regression for a real defect: the template coding system gave first refusal
+    to every coding prompt, so ``tokens_generated`` was 0 and a demo of the
+    model's coding ability was actually a demo of the templates.
+    """
+    tok, model = engine.tokenizer, engine.model
+    e = ChatEngine(model, tok, model_only=True)
+    assert e.coding is None
+    assert e.model_only
+    # A prompt the math engine would otherwise answer without touching weights.
+    res = e.reply("what is 12 * 12?", GenerationConfig(max_new_tokens=6,
+                                                      temperature=0.7, seed=0))
+    assert res.tokens_generated > 0
+    assert res.finish_reason != "math_engine"
+
+    # Routing that answers a coding request from a template must be gone too.
+    coding = e.reply("write html for a red box", GenerationConfig(
+        max_new_tokens=6, temperature=0.7, seed=0))
+    assert coding.tokens_generated > 0
+    assert not coding.finish_reason.startswith("coding_")
+
+
+def test_default_mode_still_lets_the_math_engine_answer(engine):
+    """The default path is unchanged: exact arithmetic never comes from weights."""
+    res = engine.reply("what is 1234 * 567?")
+    assert res.finish_reason == "math_engine"
+    assert res.tokens_generated == 0
+    assert "699,678" in res.text or "699678" in res.text

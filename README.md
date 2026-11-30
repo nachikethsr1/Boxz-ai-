@@ -30,6 +30,12 @@ a working model, a real training pipeline, and the instrumentation to prove both
 | Chat engine + web UI over the real model | ✅ | `tests/test_app.py` |
 | Licensing-audited code corpus fetcher | ✅ | `boxz/data/code_corpus.py` |
 | Optional Rust kernels with NumPy fallback | 🟡 written, not compiled here | `rust/boxz_rust/` |
+| PyTorch engine (identical weights, GPU-ready, resumable) | ✅ CPU verified; GPU unmeasured | `boxz/torch_engine/` |
+| NumPy ⇄ PyTorch checkpoint conversion | ✅ 76/76 tensors bitwise identical | `boxz torch convert` |
+| Resumable training across sessions | ✅ bitwise-identical to an uninterrupted run | `tests/test_torch_engine.py` |
+| Kaggle GPU training notebook | ✅ 28 cells, gated | `kaggle/boxz_train.ipynb` |
+| CUDA verification + GPU benchmark harness | ✅ built & tested; **GPU unmeasured** | `boxz torch verify / gpu-bench` |
+| Per-phase step profiling | ✅ data 0.0 %, fwd+bwd 92.7 % | `boxz torch profile` |
 
 ## Measured results
 
@@ -154,6 +160,60 @@ The suite includes:
 4. **Everything reproducible.** A run's seed, architecture, data and optimiser
    state travel inside the checkpoint; a resumed run continues bit-identically.
 
+## A live run, end to end
+
+[docs/LIVE_RUN.md](docs/LIVE_RUN.md) records one complete run of this pipeline on
+a 2-core machine: **8.1 M parameters**, 5.48 MB of licence-checked corpus
+(Shakespeare + MIT three.js/jQuery + permissively licensed Python/JS/HTML/CSS),
+2000 pretraining steps to **val loss 4.05 (ppl 57.4)**, then 400 instruction
+steps cutting held-out loss **4.21 → 2.47 (−41 %)**. It includes before/after
+generations, the reproduce commands, and two bugs the run exposed — most
+importantly that the template coding system was answering coding questions
+before the model ever saw them. That run also added `--model-only`, which forces
+every reply to come from the weights.
+
+Reproduce it:
+
+```bash
+python tools/build_live_corpus.py && python tools/build_live_instruct.py
+python -m boxz train --config configs/boxz-live-8m.json --no-preflight
+python -m boxz sft --checkpoint checkpoints/live-10m/best \
+  --dataset data/sources/live_instruct.jsonl --steps 400 --out checkpoints/live-sft
+python -m boxz.app.server --checkpoint checkpoints/live-sft/best --model-only
+```
+
+## Two engines
+
+Boxz now ships **two interchangeable engines over the same weights**:
+
+* **NumPy** (`boxz/engine/`) — the original, dependency-free reference.
+* **PyTorch** (`boxz/torch_engine/`) — same parameter names and shapes, adds
+  CUDA, mixed precision and a fully resumable training loop.
+
+```bash
+python -m boxz torch convert --checkpoint checkpoints/live-sft/best  # 76/76 identical
+python -m boxz torch bench --config configs/boxz-1m.json             # measured, not estimated
+python -m boxz torch train --config configs/boxz-live-8m.json --resume latest
+
+python -m boxz torch verify                  # proves GPU work really runs on GPU
+python -m boxz torch profile --config configs/boxz-1m.json   # where does the time go?
+python -m boxz torch gpu-bench --config configs/boxz-live-8m.json --steps 100
+```
+
+`verify` and `gpu-bench` **exit 4 and report nothing measured** when no GPU is
+visible, rather than printing a zero that could be mistaken for a result.
+
+Measured on a 2-core CPU box: PyTorch is **1.47×** the NumPy throughput. GPU
+paths exist and engage automatically but have **not been measured here** — no GPU
+was present. [docs/PYTORCH_MIGRATION.md](docs/PYTORCH_MIGRATION.md) says exactly
+which claims are measured and which are not.
+
+That document also records a **serious bug found while porting**: Boxz's
+`masked_softmax` masked with a finite `-30` before taking the row max, so once
+attention scores grew large a trained model **attended only to future tokens**,
+silently breaking causality. Fixed, with regression tests that fail against the
+old code.
+
 ## Documentation
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the engine and model work
@@ -161,6 +221,9 @@ The suite includes:
 * [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — profiling results and optimisations
 * [docs/DATASETS.md](docs/DATASETS.md) — licences and processing
 * [docs/ROADMAP.md](docs/ROADMAP.md) — the eight phases and current status
+* [docs/LIVE_RUN.md](docs/LIVE_RUN.md) — one measured 8.1 M-parameter run, end to end
+* [docs/PYTORCH_MIGRATION.md](docs/PYTORCH_MIGRATION.md) — PyTorch engine, measured benchmarks, bug report
+* [docs/GPU_PHASE.md](docs/GPU_PHASE.md) — GPU harness, causal-mask proof, bottleneck profiling
 
 ## License
 
